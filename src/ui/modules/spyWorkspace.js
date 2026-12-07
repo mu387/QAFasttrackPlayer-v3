@@ -154,7 +154,12 @@
           return;
         }
         if (!success) {
-          alertFn('Test browser is not launched.');
+          const status = await Promise.resolve(express.getBrowserSessionStatus?.()).catch(() => null);
+          alertFn(
+            status && status.active === false
+              ? 'The test browser is not ready yet. If you just launched it, wait for the connection to finish, then start the Spy again.'
+              : 'Test browser is not launched.',
+          );
           await stopSpyInspection();
           return;
         }

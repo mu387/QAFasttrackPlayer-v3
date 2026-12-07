@@ -479,6 +479,17 @@
                         }))
                         .filter(item => item?.selector);
 
+                // switchToDom only treats '>>' as a chain when it has two or more hosts, so a
+                // single shadow host has to use the explicit `shadow(host=css=...)` token.
+                const buildShadowTraversal = shadowChain => {
+                    if (shadowChain.length === 0) return '';
+                    if (shadowChain.length === 1) {
+                        const selector = String(shadowChain[0]?.selector || '').trim();
+                        return selector ? `shadow(host=css=${selector})` : '';
+                    }
+                    return shadowChain.map(item => item.selector).join(' >> ');
+                };
+
                 const buildTraversalValue = (iframeChain, shadowChain) => {
                     if (shadowChain.length === 0) {
                         if (iframeChain.length === 1) {
@@ -491,7 +502,7 @@
                         }
                         return '';
                     }
-                    const shadowPath = shadowChain.map(item => item.selector).join(' >> ');
+                    const shadowPath = buildShadowTraversal(shadowChain);
                     if (iframeChain.length === 0) {
                         return shadowPath;
                     }
@@ -577,7 +588,8 @@
                     const rootNode = element?.getRootNode?.();
                     if (rootNode && rootNode.toString?.() === '[object ShadowRoot]') {
                         const css = buildCss(element);
-                        return css ? [css] : [];
+                        // findElement resolves shadow targets only for css=/id=/name= locators.
+                        return css ? [`css=${css}`] : [];
                     }
                     const tag = String(element?.tagName || '').toLowerCase();
                     const preferredTag = tag || '*';
@@ -1111,8 +1123,12 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                         candidates.push(element);
                     };
 
-                    const eventTarget = event?.target && event.target.nodeType === Node.ELEMENT_NODE ? event.target : null;
-                    pushCandidate(eventTarget);
+                    // The event path starts at the real target; event.target is retargeted to the
+                    // shadow host once the event crosses a shadow boundary.
+                    const eventPathTarget = event?.composedPath?.()?.[0];
+                    if (eventPathTarget?.nodeType === Node.ELEMENT_NODE) {
+                        pushCandidate(eventPathTarget);
+                    }
 
                     try {
                         const path = Array.isArray(event?.composedPath?.()) ? event.composedPath() : [];
@@ -1120,6 +1136,9 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                             if (node?.nodeType === Node.ELEMENT_NODE) pushCandidate(node);
                         });
                     } catch (_) {}
+
+                    const eventTarget = event?.target && event.target.nodeType === Node.ELEMENT_NODE ? event.target : null;
+                    pushCandidate(eventTarget);
 
                     try {
                         const pointTargets = Array.from(document.elementsFromPoint(event.clientX, event.clientY) || []);
@@ -1304,8 +1323,8 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                     }
                     const shadowHosts = getShadowHosts(element);
                     shadowHosts.forEach(host => {
-                        const hostCss = host.id ? `#${host.id}` : host.tagName.toLowerCase();
-                        parts.push(`shadow(host=${hostCss})`);
+                        const hostCss = buildCss(host);
+                        if (hostCss) parts.push(`shadow(host=css=${hostCss})`);
                     });
                     return parts.join(' -> ');
                 };
@@ -1325,11 +1344,12 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                     const chain = [];
                     const hosts = getShadowHosts(element);
                     hosts.forEach((host, index) => {
-                        const descriptor = buildSelectorDescriptor(host);
+                        const hostCss = buildCss(host);
+                        if (!hostCss) return;
                         chain.push({
                             label: `Shadow Host ${index + 1}`,
-                            kind: descriptor.kind,
-                            selector: descriptor.selector,
+                            kind: 'css',
+                            selector: hostCss,
                         });
                     });
                     return chain;
@@ -1343,11 +1363,15 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
 
                 const buildSelectors = (element, css, xpath) => {
                     const selectors = [];
+                    const rootNode = element?.getRootNode?.();
+                    const inShadowRoot = !!rootNode && rootNode.toString?.() === '[object ShadowRoot]';
                     const push = (label, value, kind) => {
                         if (!value || selectors.some(entry => entry.value === value)) return;
                         selectors.push({ label, value, kind });
                     };
-                    push('Rel cssSelector', css, 'css');
+                    // Shadow targets need the css= prefix so findElement resolves them inside
+                    // window.__qaCurrentShadowRoot.
+                    push('Rel cssSelector', inShadowRoot && css ? `css=${css}` : css, 'css');
                     push('Rel XPath', xpath, 'xpath');
                     push('index XPath', buildIndexedXpath(element), 'xpath');
                     const tag = String(element?.tagName || '').toLowerCase() || '*';
