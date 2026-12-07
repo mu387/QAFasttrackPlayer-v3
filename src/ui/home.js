@@ -482,8 +482,11 @@ advancedSpyWorkspaceModule = window.createAdvancedSpyWorkspaceModule({
   express,
   launchBrowser: () => testLaunchBrowser?.click(),
   getActiveWorkspace: () => workspaceModeModule.getActiveWorkspace(),
-  useInRunner: ({ locator, preferredKeyword }) => {
+  useInRunner: ({ locator, preferredKeyword, value }) => {
     testLocator.value = locator || '';
+    if (typeof value === 'string') {
+      testValue.value = value;
+    }
     if (preferredKeyword) {
       testKeyword.value = preferredKeyword;
     }

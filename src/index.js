@@ -1025,6 +1025,10 @@ const createWindow = () => {
   ipcMain.handle('markStepAsFail', () => fastTrackAutomation?.markStepAsFail());
   ipcMain.handle('recordXpathStart', recordXpathStart);
   ipcMain.handle('recordXpathStop', recordXpathStop);
+  ipcMain.handle('getBrowserSessionStatus', () => {
+    const wa = getActiveWebActions();
+    return { active: !!(wa && wa.driver) };
+  });
   ipcMain.on('uploadVideoLog', (event, payload) => {
     try {
       console.log('[video-upload]', payload);

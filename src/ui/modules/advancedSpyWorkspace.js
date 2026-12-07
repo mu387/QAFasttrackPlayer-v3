@@ -53,8 +53,14 @@
 
     const getPreferredLocator = payload => {
       const selectors = payload?.contract?.selectors;
+      const shadowChain = payload?.contract?.shadowChain;
       if (Array.isArray(selectors) && selectors.length > 0) {
+        // XPath cannot cross a shadow boundary, so shadow captures keep their CSS locator.
+        const shadowCss = Array.isArray(shadowChain) && shadowChain.length > 0
+          ? selectors.find(selector => String(selector?.kind || '').toLowerCase() === 'css')?.value
+          : '';
         return (
+          shadowCss ||
           selectors.find(selector => String(selector?.kind || '').toLowerCase() === 'xpath')?.value ||
           selectors[0]?.value ||
           ''
@@ -270,9 +276,14 @@
       }
       useInRunner?.({
         locator,
+        value: payload.traversal || '',
         preferredKeyword: payload.xpath ? 'Click' : 'Click',
       });
-      setStatus('Advanced Spy locator copied into the Runner workspace.');
+      setStatus(
+        payload.traversal
+          ? 'Advanced Spy locator and traversal copied into the Runner workspace.'
+          : 'Advanced Spy locator copied into the Runner workspace.',
+      );
     };
 
     const init = () => {

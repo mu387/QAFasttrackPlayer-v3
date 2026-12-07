@@ -38,6 +38,35 @@ let lastWebActionsInstance = null;
 const clearLastWebActionsInstance = () => {
     lastWebActionsInstance = null;
 };
+
+// Selenium Manager re-resolves the driver on every session (8-28s observed on Windows). Reuse the
+// cached binary that matches the running Chrome major version and fall back to it only on failure.
+const findCachedChromeDriverForVersion = browserLabel => {
+    const explicit = String(process.env.CHROMEDRIVER_PATH || '').trim();
+    if (explicit && fsSync.existsSync(explicit)) {
+        return explicit;
+    }
+    const major = String(browserLabel || '').match(/(\d+)\./)?.[1] || '';
+    if (!major) return '';
+    try {
+        const base = path.join(os.homedir(), '.cache', 'selenium', 'chromedriver', 'win64');
+        if (!fsSync.existsSync(base)) return '';
+        const best = fsSync.readdirSync(base)
+            .filter(name => name.startsWith(`${major}.`))
+            .map(name => ({ name, parts: name.split('.').map(part => Number.parseInt(part, 10) || 0) }))
+            .sort((a, b) => {
+                for (let i = 0; i < Math.max(a.parts.length, b.parts.length); i += 1) {
+                    const diff = (b.parts[i] || 0) - (a.parts[i] || 0);
+                    if (diff !== 0) return diff;
+                }
+                return 0;
+            })
+            .find(entry => fsSync.existsSync(path.join(base, entry.name, 'chromedriver.exe')));
+        return best ? path.join(base, best.name, 'chromedriver.exe') : '';
+    } catch (_) {
+        return '';
+    }
+};
 const STATIC_CAPTURE_EXTENSIONS = [
     '.js', '.mjs', '.css', '.map', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.ico',
     '.woff', '.woff2', '.ttf', '.eot', '.mp4', '.webm', '.mp3', '.wav',
@@ -1844,23 +1873,54 @@ class WebActions {
         }
 
         const debuggerAddress = `127.0.0.1:${config.port}`;
-        let builder = new Builder()
-            .forBrowser(browser === 'edge' ? Browser.EDGE : Browser.CHROME)
-            .setCapability('unhandledPromptBehavior', 'ignore');
+        const buildSession = servicePath => {
+            let builder = new Builder()
+                .forBrowser(browser === 'edge' ? Browser.EDGE : Browser.CHROME)
+                .setCapability('unhandledPromptBehavior', 'ignore');
 
-        if (browser === 'chrome') {
-            const chromeOptions = new chrome.Options();
-            chromeOptions.options_.debuggerAddress = debuggerAddress;
-            chromeOptions.addArguments('--start-maximized');
-            builder = builder.setChromeOptions(chromeOptions);
-        } else {
-            const edgeOptions = new edge.Options();
-            edgeOptions.options_.debuggerAddress = debuggerAddress;
-            edgeOptions.addArguments('--start-maximized');
-            builder = builder.setEdgeOptions(edgeOptions);
+            if (browser === 'chrome') {
+                const chromeOptions = new chrome.Options();
+                chromeOptions.options_.debuggerAddress = debuggerAddress;
+                chromeOptions.addArguments('--start-maximized');
+                builder = builder.setChromeOptions(chromeOptions);
+                if (servicePath) {
+                    builder = builder.setChromeService(new chrome.ServiceBuilder(servicePath));
+                }
+            } else {
+                const edgeOptions = new edge.Options();
+                edgeOptions.options_.debuggerAddress = debuggerAddress;
+                edgeOptions.addArguments('--start-maximized');
+                builder = builder.setEdgeOptions(edgeOptions);
+            }
+
+            return builder.build();
+        };
+
+        const connectStartedAt = Date.now();
+        let connectedDriver = null;
+        const cachedDriverPath = browser === 'chrome'
+            ? findCachedChromeDriverForVersion(metadata.Browser)
+            : '';
+        if (cachedDriverPath) {
+            try {
+                connectedDriver = await buildSession(cachedDriverPath);
+                console.log('[connectBrowser] using cached chromedriver', {
+                    path: cachedDriverPath,
+                    elapsedMs: Date.now() - connectStartedAt,
+                });
+            } catch (error) {
+                console.log(
+                    '[connectBrowser] cached chromedriver failed, falling back to Selenium Manager',
+                    error?.message || error,
+                );
+                connectedDriver = null;
+            }
+        }
+        if (!connectedDriver) {
+            connectedDriver = await buildSession('');
         }
 
-        this.driver = await builder.build();
+        this.driver = connectedDriver;
         activeWebDrivers.add(this.driver);
         lastWebActionsInstance = this;
         await this.driver.manage().setTimeouts({ implicit: config.implicitWait });
@@ -3231,6 +3291,60 @@ class WebActions {
             throw error;
         }
     };
+    async switchToShadowHost(rawSelector) {
+        const selector = String(rawSelector || '').trim();
+        if (!selector) {
+            throw new Error('switchToDom: shadow host selector is required.');
+        }
+        const result = await this.driver.executeScript(function (hostSelector) {
+            const selector = String(hostSelector || '').trim();
+            const root = window.__qaCurrentShadowRoot || document;
+            const normalize = value => {
+                const text = String(value ?? '').trim();
+                return text.replace(/^["']|["']$/g, '');
+            };
+            const strategy = (() => {
+                if (/^id=/.test(selector)) return 'id';
+                if (/^name=/.test(selector)) return 'name';
+                if (/^css=/.test(selector)) return 'css';
+                return 'xPath';
+            })();
+            const body = /^id=|^name=|^css=/i.test(selector)
+                ? selector.slice(selector.indexOf('=') + 1).trim()
+                : selector;
+            let host = null;
+            if (strategy === 'id') {
+                const id = normalize(body);
+                host = root instanceof ShadowRoot ? root.querySelector(`#${CSS.escape(id)}`) : document.getElementById(id);
+            } else if (strategy === 'name') {
+                const name = normalize(body);
+                host = root.querySelector?.(`[name="${CSS.escape(name)}"]`) || null;
+            } else if (strategy === 'css') {
+                host = root.querySelector?.(body) || null;
+            } else {
+                const doc = root instanceof ShadowRoot ? root.ownerDocument : document;
+                host = doc.evaluate(
+                    body,
+                    root,
+                    null,
+                    XPathResult.FIRST_ORDERED_NODE_TYPE,
+                    null,
+                ).singleNodeValue;
+            }
+            if (!host) {
+                return { ok: false, error: `switchToDom: shadow host not found for selector ${selector}` };
+            }
+            if (!host.shadowRoot) {
+                return { ok: false, error: `switchToDom: shadow root unavailable for selector ${selector}` };
+            }
+            window.__qaCurrentShadowRoot = host.shadowRoot;
+            return { ok: true };
+        }, selector);
+        if (!result?.ok) {
+            throw new Error(result?.error || `switchToDom: shadow host not found for selector ${selector}`);
+        }
+    };
+
     async switchToDom(step) {
         try {
             const raw = String(step?.value || '').trim();
@@ -3285,54 +3399,7 @@ class WebActions {
 
                 const shadowMatch = part.match(/^shadow\(host=(.+)\)$/i);
                 if (shadowMatch) {
-                    const selector = shadowMatch[1].trim();
-                    const result = await this.driver.executeScript(function (rawSelector) {
-                        const selector = String(rawSelector || '').trim();
-                        const root = window.__qaCurrentShadowRoot || document;
-                        const normalize = value => {
-                            const text = String(value ?? '').trim();
-                            return text.replace(/^["']|["']$/g, '');
-                        };
-                        const strategy = (() => {
-                            if (/^id=/.test(selector)) return 'id';
-                            if (/^name=/.test(selector)) return 'name';
-                            if (/^css=/.test(selector)) return 'css';
-                            return 'xPath';
-                        })();
-                        const body = /^id=|^name=|^css=/i.test(selector)
-                            ? selector.slice(selector.indexOf('=') + 1).trim()
-                            : selector;
-                        let host = null;
-                        if (strategy === 'id') {
-                            const id = normalize(body);
-                            host = root instanceof ShadowRoot ? root.querySelector(`#${CSS.escape(id)}`) : document.getElementById(id);
-                        } else if (strategy === 'name') {
-                            const name = normalize(body);
-                            host = root.querySelector?.(`[name="${CSS.escape(name)}"]`) || null;
-                        } else if (strategy === 'css') {
-                            host = root.querySelector?.(body) || null;
-                        } else {
-                            const doc = root instanceof ShadowRoot ? root.ownerDocument : document;
-                            host = doc.evaluate(
-                                body,
-                                root,
-                                null,
-                                XPathResult.FIRST_ORDERED_NODE_TYPE,
-                                null,
-                            ).singleNodeValue;
-                        }
-                        if (!host) {
-                            return { ok: false, error: `switchToDom: shadow host not found for selector ${selector}` };
-                        }
-                        if (!host.shadowRoot) {
-                            return { ok: false, error: `switchToDom: shadow root unavailable for selector ${selector}` };
-                        }
-                        window.__qaCurrentShadowRoot = host.shadowRoot;
-                        return { ok: true };
-                    }, selector);
-                    if (!result?.ok) {
-                        throw new Error(result?.error || `switchToDom: shadow host not found for selector ${selector}`);
-                    }
+                    await this.switchToShadowHost(shadowMatch[1].trim());
                     continue;
                 }
 
@@ -3369,7 +3436,9 @@ class WebActions {
                     continue;
                 }
 
-                throw new Error(`switchToDom: unsupported traversal token '${part}'`);
+                // A bare selector is what the spy emits when the element sits inside exactly
+                // one shadow host: treat it as that host, defaulting to CSS when unprefixed.
+                await this.switchToShadowHost(/^(id|name|css)=/i.test(part) ? part : `css=${part}`);
             }
 
             return `Switched DOM context using traversal: ${raw}`;

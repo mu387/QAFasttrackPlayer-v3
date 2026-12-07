@@ -12,6 +12,8 @@
     stopSpyBeforeExecute,
     setLaunchButtonState,
     getLatestApiCallOutput,
+    browserConnectTimeoutMs,
+    browserConnectPollMs,
   }) {
     let lastApiExecutionSource = 'manual';
 
@@ -38,7 +40,38 @@
       }
     };
 
-    const handleExecute = () => {
+    const BROWSER_SESSION_KEYWORDS = [
+      'launchbrowser',
+      'launchdebugbrowser',
+      'debugbrowser',
+      'connectbrowser',
+    ];
+    const BROWSER_CONNECT_TIMEOUT_MS = Number.isFinite(browserConnectTimeoutMs)
+      ? Number(browserConnectTimeoutMs)
+      : 60000;
+    const BROWSER_CONNECT_POLL_MS = Number.isFinite(browserConnectPollMs)
+      ? Number(browserConnectPollMs)
+      : 300;
+
+    const setExecuteBusy = busy => {
+      const button = elements.testExecute;
+      if (!button) return;
+      button.disabled = !!busy;
+      button.textContent = busy ? 'Connecting…' : 'Execute';
+    };
+
+    // The debug browser window appears long before its WebDriver session exists.
+    const waitForBrowserSessionReady = async () => {
+      const startedAt = Date.now();
+      while (Date.now() - startedAt < BROWSER_CONNECT_TIMEOUT_MS) {
+        const status = await Promise.resolve(express.getBrowserSessionStatus?.()).catch(() => null);
+        if (status?.active) return true;
+        await new Promise(resolve => setTimeout(resolve, BROWSER_CONNECT_POLL_MS));
+      }
+      return false;
+    };
+
+    const handleExecute = async () => {
       const keyword = String(elements.testKeyword?.value || '').toLowerCase();
       const locator = String(elements.testLocator?.value || '');
       const value = String(elements.testValue?.value || '');
@@ -71,11 +104,29 @@
       stopSpyBeforeExecute?.();
       resetApiCallResult();
       setExecutionSource('manual');
-      express.testExecute(locator, elements.testKeyword?.value, value, '');
-      if (['launchbrowser', 'launchdebugbrowser', 'debugbrowser', 'connectbrowser'].includes(keyword)) {
-        setLaunchButtonState(true);
-      } else if (keyword === 'closebrowser') {
-        setLaunchButtonState(false);
+      const isBrowserSessionKeyword = BROWSER_SESSION_KEYWORDS.includes(keyword);
+      if (isBrowserSessionKeyword) {
+        setExecuteBusy(true);
+      }
+      let executeError = null;
+      try {
+        await express.testExecute(locator, elements.testKeyword?.value, value, '');
+      } catch (error) {
+        executeError = error;
+        console.log('[manual-runner-ui] execute failed', error?.message || error);
+      } finally {
+        if (isBrowserSessionKeyword) {
+          const ready = !executeError && await waitForBrowserSessionReady();
+          setExecuteBusy(false);
+          setLaunchButtonState(ready);
+          if (!ready && elements.testOutput) {
+            elements.testOutput.value = executeError
+              ? `Browser launch failed: ${executeError.message || executeError}`
+              : 'Browser did not connect. Check the command output and try again.';
+          }
+        } else if (keyword === 'closebrowser') {
+          setLaunchButtonState(false);
+        }
       }
     };
 
