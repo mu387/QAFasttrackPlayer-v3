@@ -1,5 +1,24 @@
 ﻿const injectXPathRecorderHooksScript = function (currentDepth, currentIframeChain, currentRunId) {
                 const KEY = '__qaSelectorSpy';
+                // Closed shadow support: keep refs of closed roots created after capture starts.
+                try {
+                    if (!window.__qaClosedShadowHookInstalled) {
+                        window.__qaClosedShadowHookInstalled = true;
+                        const closedRootRegistry = window.__qaClosedShadowRoots || (window.__qaClosedShadowRoots = new Map());
+                        const originalAttachShadow = Element.prototype.attachShadow;
+                        if (typeof originalAttachShadow === 'function') {
+                            Element.prototype.attachShadow = function (init) {
+                                const root = originalAttachShadow.call(this, init);
+                                try {
+                                    if (init && init.mode === 'closed' && root && root.host === this) {
+                                        closedRootRegistry.set(this, root);
+                                    }
+                                } catch (_) {}
+                                return root;
+                            };
+                        }
+                    }
+                } catch (_) {}
                 const state = window[KEY] || {};
                 const overlayId = 'qa-selectorhub-overlay';
                 const tipId = 'qa-selectorhub-tip';
@@ -332,6 +351,12 @@
                         });
                     };
                     visitRoot(document);
+                    try {
+                        const closedRoots = window.__qaClosedShadowRoots;
+                        if (closedRoots && typeof closedRoots.forEach === 'function') {
+                            closedRoots.forEach(root => visitRoot(root));
+                        }
+                    } catch (_) {}
                     return roots;
                 };
 
@@ -403,6 +428,71 @@
                     return parts.join(' > ');
                 };
 
+                // Shadow selectors must resolve to exactly one element: repeated components
+                // with no stable attributes fall back to :nth-of-type within the current root.
+                const buildUniqueCss = element => {
+                    if (!element || element.nodeType !== Node.ELEMENT_NODE) return '';
+                    const rootNode = element.getRootNode?.();
+                    const scope = rootNode && rootNode.querySelectorAll ? rootNode : document;
+                    const isUnique = selector => {
+                        try {
+                            const matches = Array.from(scope.querySelectorAll(selector));
+                            return matches.length === 1 && matches[0] === element;
+                        } catch (_) {
+                            return false;
+                        }
+                    };
+                    const escapeAttr = value => String(value ?? '').replace(/["\\]/g, '\\$&');
+                    const isVolatileId = id => {
+                        const text = String(id || '').trim();
+                        if (!text) return true;
+                        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text)) return true;
+                        if (/^[0-9a-f]{10,}$/i.test(text)) return true;
+                        return /^\d{6,}$/.test(text);
+                    };
+                    const tag = String(element.tagName || '').toLowerCase();
+                    if (!tag) return '';
+                    for (const attr of ['data-test-id', 'data-testid', 'slot', 'aria-label', 'name', 'placeholder', 'title', 'role']) {
+                        const value = String(element.getAttribute?.(attr) || '').trim();
+                        if (!value) continue;
+                        const candidate = `${tag}[${attr}="${escapeAttr(value)}"]`;
+                        if (isUnique(candidate)) return candidate;
+                    }
+                    const id = String(element.id || '').trim();
+                    if (id && !isVolatileId(id)) {
+                        const candidate = `#${cssEscape(id)}`;
+                        if (isUnique(candidate)) return candidate;
+                    }
+                    const nthOfType = node => {
+                        let index = 1;
+                        let sibling = node.previousElementSibling;
+                        while (sibling) {
+                            if (sibling.tagName === node.tagName) index += 1;
+                            sibling = sibling.previousElementSibling;
+                        }
+                        return index;
+                    };
+                    const segmentFor = node => {
+                        let segment = String(node.tagName || '').toLowerCase();
+                        const classes = Array.from(node.classList || []).filter(Boolean).slice(0, 2);
+                        if (classes.length) segment += `.${classes.map(cssEscape).join('.')}`;
+                        if (node.parentElement) {
+                            const sameTagSiblings = Array.from(node.parentElement.children).filter(sibling => sibling.tagName === node.tagName).length;
+                            if (sameTagSiblings > 1) segment += `:nth-of-type(${nthOfType(node)})`;
+                        }
+                        return segment;
+                    };
+                    const parts = [];
+                    let node = element;
+                    while (node && node.nodeType === Node.ELEMENT_NODE && parts.length < 12) {
+                        parts.unshift(segmentFor(node));
+                        const candidate = parts.join(' > ');
+                        if (isUnique(candidate)) return candidate;
+                        node = node.parentElement;
+                    }
+                    return parts.join(' > ');
+                };
+
                 const buildSelectorDescriptor = element => {
                     const xpathTag = '*';
                     const id = String(element.id || '').trim();
@@ -440,7 +530,8 @@
                         if (!item?.selector) {
                             return;
                         }
-                        const key = `${item?.kind || ''}:${item.selector}`;
+                        const shadowKey = (Array.isArray(item?.shadowHosts) ? item.shadowHosts : []).join('>');
+                        const key = `${item?.kind || ''}:${item.selector}:${shadowKey}`;
                         // Keep repeated selectors across levels; collapse only immediate duplicates.
                         if (key === previousKey) {
                             return;
@@ -475,7 +566,7 @@
                     getShadowHosts(element)
                         .map(host => ({
                             kind: 'css',
-                            selector: buildCss(host),
+                            selector: buildUniqueCss(host),
                         }))
                         .filter(item => item?.selector);
 
@@ -490,14 +581,56 @@
                     return shadowChain.map(item => item.selector).join(' >> ');
                 };
 
+                // Frames without id/name are captured as CSS, and switchToIframe defaults
+                // unprefixed selectors to XPath, so the prefix has to travel with the value.
+                const formatFrameSegment = item => {
+                    const selector = String(item?.selector || '').trim();
+                    if (!selector) return '';
+                    const isCss = String(item?.kind || '').toLowerCase() === 'css';
+                    return isCss && !/^css=/.test(selector) ? `css=${selector}` : selector;
+                };
+
+                const formatShadowHostToken = selector => {
+                    const text = String(selector || '').trim();
+                    if (!text) return '';
+                    return `shadow(host=${/^css=/.test(text) ? text : `css=${text}`})`;
+                };
+
+                // A frame that lives inside a shadow root cannot be expressed with switchToIframe
+                // selectors, so the whole path becomes one switchToDom chain.
+                const buildShadowHostedTraversal = (iframeChain, shadowChain) => {
+                    const steps = [];
+                    iframeChain.forEach(item => {
+                        (Array.isArray(item?.shadowHosts) ? item.shadowHosts : []).forEach(host => {
+                            const token = formatShadowHostToken(host);
+                            if (token) steps.push(token);
+                        });
+                        const selector = String(item?.cssSelector || item?.selector || '').trim();
+                        if (!selector) return;
+                        const frameSelector = /^(css|id|name|xpath|tagName|linkText|partialLinkText)=/.test(selector)
+                            ? selector
+                            : `css=${selector}`;
+                        steps.push(`iframe(selector=${frameSelector})`);
+                    });
+                    shadowChain.forEach(item => {
+                        const token = formatShadowHostToken(item?.selector);
+                        if (token) steps.push(token);
+                    });
+                    return steps.join(' -> ');
+                };
+
                 const buildTraversalValue = (iframeChain, shadowChain) => {
+                    if (iframeChain.some(item => Array.isArray(item?.shadowHosts) && item.shadowHosts.length > 0)) {
+                        return buildShadowHostedTraversal(iframeChain, shadowChain);
+                    }
                     if (shadowChain.length === 0) {
                         if (iframeChain.length === 1) {
-                            return iframeChain[0].selector;
+                            return formatFrameSegment(iframeChain[0]);
                         }
                         if (iframeChain.length > 1) {
                             return iframeChain
-                                .map(item => item.selector)
+                                .map(formatFrameSegment)
+                                .filter(Boolean)
                                 .join(' >> ');
                         }
                         return '';
@@ -507,7 +640,8 @@
                         return shadowPath;
                     }
                     const iframePath = iframeChain
-                        .map(item => item.selector)
+                        .map(formatFrameSegment)
+                        .filter(Boolean)
                         .join(' >> ');
                     const iframeStep = `switchToIframe=${iframePath}`;
                     const shadowStep = `switchToDom=${shadowPath}`;
@@ -587,7 +721,7 @@
                 const buildLocators = element => {
                     const rootNode = element?.getRootNode?.();
                     if (rootNode && rootNode.toString?.() === '[object ShadowRoot]') {
-                        const css = buildCss(element);
+                        const css = buildUniqueCss(element);
                         // findElement resolves shadow targets only for css=/id=/name= locators.
                         return css ? [`css=${css}`] : [];
                     }
@@ -692,8 +826,7 @@
                     const isFrameTag = tag === 'iframe' || tag === 'frame';
                     let value = buildTraversalValue(iframeChain, shadowChain);
                     if (!value && isFrameTag) {
-                        const frameSelf = buildSelectorDescriptor(element)?.selector || '';
-                        value = frameSelf;
+                        value = formatFrameSegment(buildSelectorDescriptor(element));
                     }
                     const locatorKind = shadowChain.length > 0 ? 'css' : 'xpath';
                     const payload = {
@@ -791,6 +924,25 @@
 
 const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain) {
                 const KEY = '__qaAdvancedSpy';
+                // Closed shadow support: keep refs of closed roots created after capture starts.
+                try {
+                    if (!window.__qaClosedShadowHookInstalled) {
+                        window.__qaClosedShadowHookInstalled = true;
+                        const closedRootRegistry = window.__qaClosedShadowRoots || (window.__qaClosedShadowRoots = new Map());
+                        const originalAttachShadow = Element.prototype.attachShadow;
+                        if (typeof originalAttachShadow === 'function') {
+                            Element.prototype.attachShadow = function (init) {
+                                const root = originalAttachShadow.call(this, init);
+                                try {
+                                    if (init && init.mode === 'closed' && root && root.host === this) {
+                                        closedRootRegistry.set(this, root);
+                                    }
+                                } catch (_) {}
+                                return root;
+                            };
+                        }
+                    }
+                } catch (_) {}
                 const getRootWindow = () => {
                     let rootWindow = window;
                     while (true) {
@@ -809,12 +961,26 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                 const overlayId = 'qa-advanced-spy-overlay';
                 const tipId = 'qa-advanced-spy-tip';
 
+                const removeClosedRootListeners = () => {
+                    if (!Array.isArray(state.closedListenerRoots)) return;
+                    state.closedListenerRoots.forEach(root => {
+                        try {
+                            if (state.onMove) root.removeEventListener('pointermove', state.onMove, true);
+                            if (state.onLeave) root.removeEventListener('pointerleave', state.onLeave, true);
+                            if (state.onPointerDown) root.removeEventListener('pointerdown', state.onPointerDown, true);
+                            if (state.onClick) root.removeEventListener('click', state.onClick, true);
+                        } catch (_) {}
+                    });
+                    state.closedListenerRoots = [];
+                };
+
                 const cleanup = () => {
                     state.active = false;
                     if (state.onMove) document.removeEventListener('pointermove', state.onMove, true);
                     if (state.onLeave) document.removeEventListener('pointerleave', state.onLeave, true);
                     if (state.onPointerDown) document.removeEventListener('pointerdown', state.onPointerDown, true);
                     if (state.onMessage) window.removeEventListener('message', state.onMessage, true);
+                    removeClosedRootListeners();
                     document.getElementById(overlayId)?.remove();
                     document.getElementById(tipId)?.remove();
                 };
@@ -906,6 +1072,7 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                     if (state.onPointerDown) document.removeEventListener('pointerdown', state.onPointerDown, true);
                     if (state.onClick) document.removeEventListener('click', state.onClick, true);
                     if (state.onMessage) window.removeEventListener('message', state.onMessage, true);
+                    removeClosedRootListeners();
                     hideUi();
                 };
 
@@ -1195,6 +1362,71 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                     return parts.join(' > ');
                 };
 
+                // Shadow selectors must resolve to exactly one element: repeated components
+                // with no stable attributes fall back to :nth-of-type within the current root.
+                const buildUniqueCss = element => {
+                    if (!element || element.nodeType !== Node.ELEMENT_NODE) return '';
+                    const rootNode = element.getRootNode?.();
+                    const scope = rootNode && rootNode.querySelectorAll ? rootNode : document;
+                    const isUnique = selector => {
+                        try {
+                            const matches = Array.from(scope.querySelectorAll(selector));
+                            return matches.length === 1 && matches[0] === element;
+                        } catch (_) {
+                            return false;
+                        }
+                    };
+                    const escapeAttr = value => String(value ?? '').replace(/["\\]/g, '\\$&');
+                    const isVolatileId = id => {
+                        const text = String(id || '').trim();
+                        if (!text) return true;
+                        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text)) return true;
+                        if (/^[0-9a-f]{10,}$/i.test(text)) return true;
+                        return /^\d{6,}$/.test(text);
+                    };
+                    const tag = String(element.tagName || '').toLowerCase();
+                    if (!tag) return '';
+                    for (const attr of ['data-test-id', 'data-testid', 'slot', 'aria-label', 'name', 'placeholder', 'title', 'role']) {
+                        const value = String(element.getAttribute?.(attr) || '').trim();
+                        if (!value) continue;
+                        const candidate = `${tag}[${attr}="${escapeAttr(value)}"]`;
+                        if (isUnique(candidate)) return candidate;
+                    }
+                    const id = String(element.id || '').trim();
+                    if (id && !isVolatileId(id)) {
+                        const candidate = `#${cssEscape(id)}`;
+                        if (isUnique(candidate)) return candidate;
+                    }
+                    const nthOfType = node => {
+                        let index = 1;
+                        let sibling = node.previousElementSibling;
+                        while (sibling) {
+                            if (sibling.tagName === node.tagName) index += 1;
+                            sibling = sibling.previousElementSibling;
+                        }
+                        return index;
+                    };
+                    const segmentFor = node => {
+                        let segment = String(node.tagName || '').toLowerCase();
+                        const classes = Array.from(node.classList || []).filter(Boolean).slice(0, 2);
+                        if (classes.length) segment += `.${classes.map(cssEscape).join('.')}`;
+                        if (node.parentElement) {
+                            const sameTagSiblings = Array.from(node.parentElement.children).filter(sibling => sibling.tagName === node.tagName).length;
+                            if (sameTagSiblings > 1) segment += `:nth-of-type(${nthOfType(node)})`;
+                        }
+                        return segment;
+                    };
+                    const parts = [];
+                    let node = element;
+                    while (node && node.nodeType === Node.ELEMENT_NODE && parts.length < 12) {
+                        parts.unshift(segmentFor(node));
+                        const candidate = parts.join(' > ');
+                        if (isUnique(candidate)) return candidate;
+                        node = node.parentElement;
+                    }
+                    return parts.join(' > ');
+                };
+
                 const evaluateXpathCount = xpath => {
                     try {
                         const result = document.evaluate(
@@ -1323,7 +1555,7 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                     }
                     const shadowHosts = getShadowHosts(element);
                     shadowHosts.forEach(host => {
-                        const hostCss = buildCss(host);
+                        const hostCss = buildUniqueCss(host);
                         if (hostCss) parts.push(`shadow(host=css=${hostCss})`);
                     });
                     return parts.join(' -> ');
@@ -1344,7 +1576,7 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                     const chain = [];
                     const hosts = getShadowHosts(element);
                     hosts.forEach((host, index) => {
-                        const hostCss = buildCss(host);
+                        const hostCss = buildUniqueCss(host);
                         if (!hostCss) return;
                         chain.push({
                             label: `Shadow Host ${index + 1}`,
@@ -1428,7 +1660,9 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                 };
 
                 const buildPayload = element => {
-                    const css = buildCss(element);
+                    const rootNode = element?.getRootNode?.();
+                    const inShadowRoot = !!rootNode && rootNode.toString?.() === '[object ShadowRoot]';
+                    const css = inShadowRoot ? buildUniqueCss(element) : buildCss(element);
                     const xpath = buildXpath(element);
                     const traversal = buildTraversal(element);
                     const iframeChain = buildIframeChain();
@@ -1490,6 +1724,18 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                         deactivateLocal();
                         return;
                     }
+                    const pathTarget = event?.composedPath?.()?.[0];
+                    // Closed shadow roots retarget events to the host for outside listeners. Wait
+                    // for the listener on the closed root so the inner element is captured.
+                    if (
+                        pathTarget
+                        && state.lastTarget
+                        && pathTarget !== state.lastTarget
+                        && state.lastTarget.isConnected
+                        && state.lastTarget.getRootNode?.()?.host === pathTarget
+                    ) {
+                        return;
+                    }
                     const element = resolveHoveredElement(event);
                     if (!element) return;
                     event.preventDefault();
@@ -1516,6 +1762,21 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                 document.addEventListener('pointerleave', state.onLeave, true);
                 document.addEventListener('pointerdown', state.onPointerDown, true);
                 document.addEventListener('click', state.onClick, true);
+                state.closedListenerRoots = [];
+                try {
+                    const closedRoots = window.__qaClosedShadowRoots;
+                    if (closedRoots && typeof closedRoots.forEach === 'function') {
+                        closedRoots.forEach(root => {
+                            try {
+                                root.addEventListener('pointermove', state.onMove, true);
+                                root.addEventListener('pointerleave', state.onLeave, true);
+                                root.addEventListener('pointerdown', state.onPointerDown, true);
+                                root.addEventListener('click', state.onClick, true);
+                                state.closedListenerRoots.push(root);
+                            } catch (_) {}
+                        });
+                    }
+                } catch (_) {}
             };
 
 module.exports = {

@@ -612,24 +612,28 @@
           </div>
         </div>
 
-   <div class="accordion accordion-flush shadow-sm border border-slate-300 dark:!border-slate-800 rounded-4 overflow-hidden">
+   <div class="runner-shell accordion accordion-flush shadow-sm border border-slate-300 dark:!border-slate-800 rounded-4 overflow-hidden">
         <div id="runnerWorkspace" class="rounded-[28px] border border-slate-400 dark:!border-slate-800 bg-slate-300 dark:!bg-slate-950 p-3 shadow-sm">
         <div class="accordion accordion-flush shadow-sm border border-slate-300 dark:!border-slate-800 rounded-4 overflow-hidden" id="textActions">
           <div class="accordion-item  dark:!border-slate-800">
-            <h2 class="accordion-header ">
+            <h2 class="accordion-header qa-actions-header">
               <button
                 class="accordion-button !bg-white dark:!bg-slate-900 !text-slate-900 focus:shadow-none dark:!text-slate-200 font-bold collapsed border-b border-slate-200 dark:!border-slate-800"
                 type="button" data-bs-toggle="collapse" data-bs-target="#collapseOne" aria-expanded="true"
                 aria-controls="collapseOne">
                 Test Actions
               </button>
+              <div class="qa-view-toggle" id="runnerViewToggle" hidden>
+                <button type="button" data-pane="composer" class="on">Composer</button>
+                <button type="button" data-pane="logs">Logs</button>
+              </div>
             </h2>
             <div id="collapseOne" class="accordion-collapse collapse  visible" data-bs-parent="#textActions">
               <div class="accordion-body p-3 bg-slate-300 dark:!bg-slate-950 dark:!text-slate-200">
-                <div class="row">
-                  <div class="col-12">
-                    <div class="rounded-4 border border-slate-300 dark:!border-slate-800 bg-white dark:!bg-slate-900 p-3 shadow-sm">
-                      <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap">
+                <div class="row qa-composer-row">
+                  <div class="col-12 qa-composer-col">
+                    <div id="runnerComposerCard" class="rounded-4 border border-slate-300 dark:!border-slate-800 bg-white dark:!bg-slate-900 p-3 shadow-sm qa-composer-card">
+                      <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap qa-composer-head">
                         <div>
                           <div class="text-[11px] uppercase tracking-[0.24em] text-slate-500 font-semibold">Spy Objects</div>
                           <h2 class="mt-1 mb-0 text-2xl font-semibold text-slate-900 dark:text-slate-100">Command Composer</h2>
@@ -637,36 +641,29 @@
                         </div>
                         <button class="btn btn-outline-danger btn-sm px-4 py-2 fw-semibold rounded-pill" id="testLaunchBrowser">Launch Browser</button>
                       </div>
-                      <div class="row mt-3 g-3">
-                        <div class="col-12">
-                          <input type="text" id="testLocator" placeholder="locator"
-                            class="w-full h-full px-3 py-3 border rounded-xl bg-slate-50 dark:!bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-500">
-                        </div>
-                        <div class="col-12">
-                          <select
-                            class="appearance-none forced-colors:appearance-auto border rounded-xl bg-slate-50 dark:!bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 px-3 w-full h-[50px]"
-                            id="testKeyword">
-                            <option>Select Keyword</option>
-                          </select>
-                        </div>
+
+                      <div class="qa-cmd-row">
+                        <input type="text" id="testLocator" placeholder="locator"
+                          class="qa-cmd-input px-3 border rounded-xl bg-slate-50 dark:!bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-500">
+                        <select
+                          class="qa-cmd-input appearance-none forced-colors:appearance-auto border rounded-xl bg-slate-50 dark:!bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 px-3"
+                          id="testKeyword">
+                          <option>Select Keyword</option>
+                        </select>
+                        <button class="btn btn-outline-dark btn-sm px-4 py-2 dark:!bg-slate-900 dark:border-slate-700 dark:text-slate-100 qa-cmd-run"
+                          id="testExecute">Execute</button>
                       </div>
-                      <div class="row mt-3 g-3">
-                        <div class="col-12">
-                          <textarea type="text" id="testValue" placeholder="value"
-                            class="w-full p-3 border rounded-xl bg-slate-50 dark:!bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-500 min-h-[130px]"></textarea>
-                        </div>
-                        <div class="col-auto">
-                          <button class="btn btn-outline-dark btn-sm px-4 py-2 dark:!bg-slate-900 dark:border-slate-700 dark:text-slate-100"
-                            id="testExecute">Execute</button>
-                        </div>
+
+                      <div class="qa-pane qa-pane-value">
+                        <label class="qa-pane-label" for="testValue">Value</label>
+                        <textarea id="testValue" placeholder="value"
+                          class="qa-fill p-3 border rounded-xl bg-slate-50 dark:!bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-500"></textarea>
                       </div>
-                      <div class="row mt-3">
-                        <div class="col">
-                          <label class="text-sm font-semibold text-slate-900 dark:text-slate-100">Output</label>
-                          <textarea
-                            class="mt-2 w-full p-3 border rounded-xl bg-slate-50 dark:!bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 min-h-[80px]"
-                            id="testOutput"></textarea>
-                        </div>
+
+                      <div class="qa-pane qa-pane-output">
+                        <label class="qa-pane-label" for="testOutput">Output</label>
+                        <textarea id="testOutput"
+                          class="qa-fill p-3 border rounded-xl bg-slate-50 dark:!bg-slate-950 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"></textarea>
                       </div>
                     </div>
                   </div>
@@ -1041,6 +1038,53 @@
       });
 
     });
+
+  </script>
+  <script>
+    // Test Actions ↔ Command Composer layout switch (UI only).
+    // Expanded  -> the composer owns the column and the log table is hidden.
+    // Collapsed -> the log table gets the column back.
+    (function () {
+      var shell = document.querySelector('.runner-shell');
+      var collapseEl = document.getElementById('collapseOne');
+      var toggle = document.getElementById('runnerViewToggle');
+      if (!shell || !collapseEl || !toggle) return;
+
+      var pane = 'logs';
+      var expanding = false;
+
+      function isOpen() {
+        return expanding || collapseEl.classList.contains('show') || collapseEl.classList.contains('collapsing');
+      }
+
+      function syncToggle() {
+        toggle.hidden = !isOpen();
+        Array.prototype.forEach.call(toggle.querySelectorAll('button[data-pane]'), function (button) {
+          button.classList.toggle('on', button.dataset.pane === pane);
+        });
+      }
+
+      function setPane(next) {
+        pane = next === 'composer' ? 'composer' : 'logs';
+        shell.setAttribute('data-active-pane', pane);
+        syncToggle();
+      }
+
+      toggle.addEventListener('click', function (event) {
+        var button = event.target.closest('button[data-pane]');
+        if (!button) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setPane(button.dataset.pane);
+      });
+
+      collapseEl.addEventListener('show.bs.collapse', function () { expanding = true; setPane('composer'); });
+      collapseEl.addEventListener('shown.bs.collapse', function () { expanding = false; setPane('composer'); });
+      collapseEl.addEventListener('hide.bs.collapse', function () { syncToggle(); });
+      collapseEl.addEventListener('hidden.bs.collapse', function () { expanding = false; setPane('logs'); });
+
+      setPane(isOpen() ? 'composer' : 'logs');
+    })();
   </script>
   <style>
     #automationWaitStrip { position: fixed; bottom: 0; left: 0; right: 0; z-index: 10000; padding: 12px 18px; background: #fbbf24; color: #111; font-weight: 700; border-top: 2px solid #b45309; box-shadow: 0 -3px 12px #0003; pointer-events: none; }

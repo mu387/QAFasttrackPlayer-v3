@@ -79,7 +79,7 @@ const { FastTrackAutomation } = require('../src/ui/automation/index');
 const { MobileActionsRouter } = require('./ui/automation/mobileActionsRouter');
 const { executeManualMobileKeyword } = require('./ui/automation/manualMobileKeywords');
 const playerMobileDriver = new MobileActionsRouter();
-const { WebActions, activeWebDrivers, getLastWebActionsInstance, clearLastWebActionsInstance, removeActiveWebDriver, quitWithTimeout } =require('./ui/automation/webActions');
+const { WebActions, activeWebDrivers, getLastWebActionsInstance, clearLastWebActionsInstance, removeActiveWebDriver, quitWithTimeout, closeTrackedDebugBrowsers, getTrackedDebugBrowserPorts, DEFAULT_DEBUG_BROWSER_PORT } =require('./ui/automation/webActions');
 const { generateSeleniumScripts } = require('./utils/seleniumExporter');
 const { parseApiCallValue } = require('./utils/apiCallContract');
 const { createManualApiRuntimeContext } = require('./utils/manualApiRuntime');
@@ -958,7 +958,7 @@ const createWindow = () => {
   });
   ipcMain.handle('testLaunchBrowser', testLaunchBrowser);
   ipcMain.handle('testExecute', testExecute);
-  ipcMain.handle('closeTestBrowser', closeTestBrowser);
+  ipcMain.handle('closeTestBrowser', (_event, options) => closeTestBrowser(options));
   ipcMain.handle('startNetworkCapture', async () => {
     const wa = getActiveWebActions();
     if (!wa?.driver) {
@@ -1025,9 +1025,13 @@ const createWindow = () => {
   ipcMain.handle('markStepAsFail', () => fastTrackAutomation?.markStepAsFail());
   ipcMain.handle('recordXpathStart', recordXpathStart);
   ipcMain.handle('recordXpathStop', recordXpathStop);
-  ipcMain.handle('getBrowserSessionStatus', () => {
+  ipcMain.handle('getBrowserSessionStatus', async () => {
     const wa = getActiveWebActions();
-    return { active: !!(wa && wa.driver) };
+    if (!wa || !wa.driver) {
+      return { active: false };
+    }
+    const active = await wa.hasValidSession();
+    return { active, sessionExpired: !active };
   });
   ipcMain.on('uploadVideoLog', (event, payload) => {
     try {
@@ -2339,7 +2343,7 @@ const testExecute = async (e, { locator, keyword, value="", expectedOutput="" })
   mainWindow.webContents.send('testExecuteOutput', {output: capturedData});
 }
 
-const closeTestBrowser = async () => {
+const closeTestBrowser = async (options = {}) => {
   const closeDriver = async driverRef => {
     if (!driverRef) return;
     try {
@@ -2348,6 +2352,26 @@ const closeTestBrowser = async () => {
       console.log('closeTestBrowser error', err?.message || err);
     }
   };
+
+  // A debug browser is spawned detached and driven through debuggerAddress, so
+  // quitting the session never closes it. Only an explicit Close Browser action
+  // may kill it; callers such as beforeunload pass closeDebugBrowser: false so an
+  // open browser can still be re-attached later.
+  const shouldCloseDebugBrowser = options?.closeDebugBrowser !== false;
+  const debugBrowserPorts = new Set(getTrackedDebugBrowserPorts());
+  const collectDebugPort = wa => {
+    const port = Number(wa?.debugBrowserPort);
+    if (Number.isFinite(port) && port > 0) debugBrowserPorts.add(port);
+  };
+  collectDebugPort(testDriver);
+  collectDebugPort(fastTrackAutomation?.webDriver);
+  collectDebugPort(getLastWebActionsInstance?.());
+  if (shouldCloseDebugBrowser && debugBrowserPorts.size === 0) {
+    // Nothing tracked in this process (e.g. renderer reloaded): still clear a
+    // QAF-owned debug browser sitting on the default port. Non-QAF browsers on
+    // that port are ignored by the ownership check inside the helper.
+    debugBrowserPorts.add(DEFAULT_DEBUG_BROWSER_PORT);
+  }
 
   const driversToClose = new Set();
   if (testDriver?.driver) driversToClose.add(testDriver.driver);
@@ -2362,11 +2386,22 @@ const closeTestBrowser = async () => {
   }
   clearLastWebActionsInstance?.();
 
+  const closeDebugBrowser = async () => {
+    if (!shouldCloseDebugBrowser) return false;
+    try {
+      return await closeTrackedDebugBrowsers({ ports: Array.from(debugBrowserPorts) });
+    } catch (err) {
+      console.log('closeTestBrowser debug browser cleanup error', err?.message || err);
+      return false;
+    }
+  };
+
   if (driversToClose.size === 0) {
     console.log('closeTestBrowser: no tracked drivers to close; attempting chromedriver kill');
     try {
       execSync('taskkill /IM chromedriver.exe /F /T', { stdio: 'ignore' });
     } catch (err) {}
+    await closeDebugBrowser();
     return false;
   }
 
@@ -2378,6 +2413,10 @@ const closeTestBrowser = async () => {
       activeWebDrivers.delete(d);
     }
   }));
+
+  if (await closeDebugBrowser()) {
+    console.log('closeTestBrowser: closed the QAF debug browser process', { ports: Array.from(debugBrowserPorts) });
+  }
   return true;
 };
 

@@ -44,7 +44,7 @@ contextBridge.exposeInMainWorld('express', {
   startServer: port => ipcRenderer.invoke('startServer', port),
   stopServer: () => ipcRenderer.invoke('stopServer'),
   testLaunchBrowser: () => ipcRenderer.invoke('testLaunchBrowser'),
-  closeTestBrowser: () => ipcRenderer.invoke('closeTestBrowser'),
+  closeTestBrowser: options => ipcRenderer.invoke('closeTestBrowser', options),
   getBrowserSessionStatus: () => ipcRenderer.invoke('getBrowserSessionStatus'),
   testExecute: (locator, keyword, value, expectedOutput = '') => ipcRenderer.invoke('testExecute', { locator, keyword, value, expectedOutput }),
   testExecuteOutput: callback => ipcRenderer.on('testExecuteOutput', callback),

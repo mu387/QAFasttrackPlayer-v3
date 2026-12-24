@@ -1,4 +1,4 @@
-const visibleWait = require('../../utils/visibleWait');
+﻿const visibleWait = require('../../utils/visibleWait');
 const { PDFDocument } = require('pdf-lib');
 const helperLookup = require('./helperLookup');
 const axios = require('axios');
@@ -25,6 +25,7 @@ const chrome = require('selenium-webdriver/chrome');
 const edge = require('selenium-webdriver/edge');
 const { table } = require('console');
 const { injectXPathRecorderHooksScript, injectAdvancedSpyHooksScript } = require('./spyHookScripts');
+const { HOOK_SOURCE: CLOSED_SHADOW_HOOK_SOURCE, installClosedShadowHook, seedClosedShadowRoots, sendKeysToElement } = require('../../utils/closedShadowSupport');
 const {
     parseApiCallValue,
     safeParseJsonSegment,
@@ -525,6 +526,75 @@ const waitForDebugPortToClear = async (port, timeoutMs = 5000) => {
     return false;
 };
 
+// Ports of debug browsers this app launched/attached to. `launchDebugBrowser`
+// spawns Chrome detached and attaches through debuggerAddress, so quitting the
+// WebDriver session never closes that browser â€” it has to be killed by port.
+const activeDebugBrowserPorts = new Set();
+const DEFAULT_DEBUG_BROWSER_PORT = 9222;
+
+const trackDebugBrowserPort = port => {
+    const safePort = Number(port);
+    if (Number.isFinite(safePort) && safePort > 0) {
+        activeDebugBrowserPorts.add(safePort);
+    }
+};
+
+const getTrackedDebugBrowserPorts = () => Array.from(activeDebugBrowserPorts);
+
+const closeDebugBrowserOnPort = async (port, options = {}) => {
+    const safePort = Number(port);
+    if (!Number.isFinite(safePort) || safePort <= 0) return false;
+
+    const processInfo = await getDebugBrowserProcessOnPort(safePort);
+    if (!processInfo || !isQafOwnedDebugProcess(processInfo)) {
+        activeDebugBrowserPorts.delete(safePort);
+        return false;
+    }
+
+    try {
+        await killProcessTree(processInfo.ProcessId);
+    } catch (err) {
+        // taskkill reports a non-zero exit code when some children have already
+        // exited, even though the browser tree was killed. Fall through and let
+        // the port check decide whether the browser is really gone.
+        console.log('[closeDebugBrowser] taskkill reported errors, verifying port', {
+            port: safePort,
+            error: String(err?.message || err).split('\n')[0],
+        });
+        try {
+            execFile('taskkill.exe', ['/PID', String(processInfo.ProcessId), '/F'], { windowsHide: true }, () => {});
+        } catch (_) {}
+    }
+
+    const cleared = await waitForDebugPortToClear(safePort, Number(options.timeoutMs) || 5000);
+    if (!cleared) {
+        console.log('[closeDebugBrowser] debug port still busy after kill', { port: safePort });
+        return false;
+    }
+    activeDebugBrowserPorts.delete(safePort);
+    return true;
+};
+
+// Only ever kills QAF-owned debug browsers (our profile dir + our debug port);
+// a user's own Chrome on the same port is left alone.
+const closeTrackedDebugBrowsers = async (options = {}) => {
+    const requested = Array.isArray(options.ports) ? options.ports : [];
+    const ports = new Set([...requested, ...activeDebugBrowserPorts]
+        .map(Number)
+        .filter(port => Number.isFinite(port) && port > 0));
+    if (!ports.size) return false;
+
+    let closed = false;
+    for (const port of ports) {
+        try {
+            if (await closeDebugBrowserOnPort(port, options)) closed = true;
+        } catch (err) {
+            console.log('[closeDebugBrowser] unexpected error', { port, error: err?.message || err });
+        }
+    }
+    return closed;
+};
+
 const normalizeWhitespace = value => String(value || '').replace(/\s+/g, ' ').trim();
 
 const resolveWaitForElementConfig = step => {
@@ -861,6 +931,7 @@ class WebActions {
     recorderDeferredCleanupTimer = null;
     recorderLifecycleChain = Promise.resolve();
     recorderLifecycleBusy = false;
+    recorderContextWalkChain = Promise.resolve();
     highlightEnabled = false;
     networkCaptureEnabled = false;
     networkCaptureEntries = [];
@@ -1843,6 +1914,14 @@ class WebActions {
 
         const metadata = await waitForDebugBrowserMetadata(config.port, 10000);
         if (!metadata) {
+            // Chrome was spawned by us but never exposed its debug port; do not
+            // leave that window behind, otherwise the next launch attaches to a
+            // browser the caller never got a session for.
+            try {
+                await killProcessTree(child.pid);
+            } catch (cleanupErr) {
+                console.log('[launchDebugBrowser] failed to clean up spawned browser', cleanupErr?.message || cleanupErr);
+            }
             throw new Error(`Timed out waiting for ${config.browser} debug browser on port ${config.port}.`);
         }
 
@@ -1921,6 +2000,8 @@ class WebActions {
         }
 
         this.driver = connectedDriver;
+        this.debugBrowserPort = Number(config.port) || null;
+        trackDebugBrowserPort(config.port);
         activeWebDrivers.add(this.driver);
         lastWebActionsInstance = this;
         await this.driver.manage().setTimeouts({ implicit: config.implicitWait });
@@ -2225,7 +2306,7 @@ class WebActions {
     };
     async sendKeys(step) {
         const el = await this.findElement(step.xPath, step);
-        const result = await el.sendKeys(resolvePrimaryHelperValue(step?.value));
+        const result = await sendKeysToElement(this.driver, el, resolvePrimaryHelperValue(step?.value));
         await this.applyInFunctionWait(step);
         return result;
     };
@@ -2651,12 +2732,25 @@ class WebActions {
         }
     };
 
+    async closeDebugBrowserSession() {
+        const port = Number(this.debugBrowserPort);
+        this.debugBrowserPort = null;
+        if (!Number.isFinite(port) || port <= 0) return false;
+        try {
+            return await closeDebugBrowserOnPort(port);
+        } catch (err) {
+            console.log('closeDebugBrowserSession error (ignored)', err?.message || err);
+            return false;
+        }
+    }
+
     async closeBrowser(step = {}) {
         const hasSession = await this.hasValidSession();
         if (!hasSession) {
             console.log('[webActions] closeBrowser: no valid driver session; clearing tracked refs');
             try { removeActiveWebDriver(this.driver); } catch (_) {}
             this.driver = null;
+            await this.closeDebugBrowserSession();
             return;
         }
         const shouldDestroySession =
@@ -2671,6 +2765,7 @@ class WebActions {
             }
             if (shouldDestroySession) {
                 await quitWithTimeout(this.driver);
+                await this.closeDebugBrowserSession();
                 shouldClear = true;
                 return;
             }
@@ -2684,6 +2779,7 @@ class WebActions {
                 return;
             }
             await quitWithTimeout(this.driver);
+            await this.closeDebugBrowserSession();
             shouldClear = true;
         } catch (err) {
             console.log('closeBrowser error (ignored)', err?.message || err);
@@ -3226,6 +3322,24 @@ class WebActions {
             console.error('Error performing drag and drop:', error);
         }
     };
+    // Spy chains can contain bare CSS (a frame with no id/name becomes `iframe.frame`),
+    // while unprefixed selectors default to XPath, so fall back to CSS before failing.
+    async findFrameElement(frameSelector, step) {
+        const selector = String(frameSelector || '').trim();
+        const hasStrategyPrefix = /^(id|name|css|linkText|partialLinkText|tagName)=/.test(selector);
+        try {
+            return await this.findElement(selector, { ...step, xPath: selector, highlight: false });
+        } catch (error) {
+            if (hasStrategyPrefix) {
+                throw error;
+            }
+            try {
+                return await this.findElement(`css=${selector}`, { ...step, xPath: `css=${selector}`, highlight: false });
+            } catch (_) {
+                throw error;
+            }
+        }
+    };
     async switchToIframe(step) {
         try {
             //Input Param
@@ -3237,9 +3351,10 @@ class WebActions {
                 throw new Error('switchToIframe: missing iframe selector');
             }
             console.log('[switchToIframe] start', { value });
-            console.log(`Switched to iframe: ${value}`);
             if (value === 'default') {
                 await this.driver.switchTo().defaultContent();
+                // A shadow root selected earlier in this window must not survive a reset.
+                await this.driver.executeScript('window.__qaCurrentShadowRoot = null;').catch(() => {});
                 console.log('Switched to default content');
                 return `switched back to default context`;
             } else {
@@ -3251,8 +3366,10 @@ class WebActions {
                     throw new Error('switchToIframe: missing iframe selector');
                 }
                 for (const frameSelector of frameSelectors) {
-                    const el = await this.findElement(frameSelector, { ...step, xPath: frameSelector, highlight: false });
+                    const el = await this.findFrameElement(frameSelector, step);
                     await this.driver.switchTo().frame(el);
+                    // Do not inherit a shadow root that an earlier step left selected in this window.
+                    await this.driver.executeScript('window.__qaCurrentShadowRoot = null;').catch(() => {});
                     try {
                         await this.driver.wait(
                             async () => {
@@ -3291,7 +3408,7 @@ class WebActions {
             throw error;
         }
     };
-    async switchToShadowHost(rawSelector) {
+    async switchToShadowHost(rawSelector, allowSeedRetry = true) {
         const selector = String(rawSelector || '').trim();
         if (!selector) {
             throw new Error('switchToDom: shadow host selector is required.');
@@ -3303,44 +3420,91 @@ class WebActions {
                 const text = String(value ?? '').trim();
                 return text.replace(/^["']|["']$/g, '');
             };
+            const pickUnique = (candidates, hasIndex, index) => {
+                if (!candidates.length) return { ok: false, error: 'not-found' };
+                if (hasIndex) {
+                    const picked = candidates[index];
+                    return picked ? { ok: true, host: picked } : { ok: false, error: 'not-found' };
+                }
+                if (candidates.length > 1) {
+                    return { ok: false, error: `switchToDom: ambiguous shadow host selector ${selector} (${candidates.length} matches)` };
+                }
+                return { ok: true, host: candidates[0] };
+            };
             const strategy = (() => {
                 if (/^id=/.test(selector)) return 'id';
                 if (/^name=/.test(selector)) return 'name';
                 if (/^css=/.test(selector)) return 'css';
                 return 'xPath';
             })();
-            const body = /^id=|^name=|^css=/i.test(selector)
+            let body = /^id=|^name=|^css=/i.test(selector)
                 ? selector.slice(selector.indexOf('=') + 1).trim()
                 : selector;
-            let host = null;
+            // Trailing [n] picks a match by array index, matching findElement semantics.
+            let hasIndex = false;
+            let index = 0;
+            const indexMatch = body.match(/(.*)(\[\d+\])$/);
+            if (indexMatch) {
+                body = indexMatch[1].trim();
+                index = parseInt(indexMatch[2].replace('[', '').replace(']', ''), 10) || 0;
+                hasIndex = true;
+            }
+            let resolution;
             if (strategy === 'id') {
                 const id = normalize(body);
-                host = root instanceof ShadowRoot ? root.querySelector(`#${CSS.escape(id)}`) : document.getElementById(id);
+                const found = root instanceof ShadowRoot ? root.querySelector(`#${CSS.escape(id)}`) : document.getElementById(id);
+                resolution = found ? { ok: true, host: found } : { ok: false, error: 'not-found' };
             } else if (strategy === 'name') {
                 const name = normalize(body);
-                host = root.querySelector?.(`[name="${CSS.escape(name)}"]`) || null;
+                let candidates = [];
+                try {
+                    candidates = Array.from(root.querySelectorAll?.(`[name="${CSS.escape(name)}"]`) || []);
+                } catch (_) {}
+                resolution = pickUnique(candidates, hasIndex, index);
             } else if (strategy === 'css') {
-                host = root.querySelector?.(body) || null;
+                let candidates = [];
+                try {
+                    candidates = Array.from(root.querySelectorAll?.(body) || []);
+                } catch (_) {}
+                resolution = pickUnique(candidates, hasIndex, index);
             } else {
                 const doc = root instanceof ShadowRoot ? root.ownerDocument : document;
-                host = doc.evaluate(
+                const found = doc.evaluate(
                     body,
                     root,
                     null,
                     XPathResult.FIRST_ORDERED_NODE_TYPE,
                     null,
                 ).singleNodeValue;
+                resolution = found ? { ok: true, host: found } : { ok: false, error: 'not-found' };
             }
-            if (!host) {
-                return { ok: false, error: `switchToDom: shadow host not found for selector ${selector}` };
+            if (!resolution.ok) {
+                return {
+                    ok: false,
+                    error: resolution.error === 'not-found'
+                        ? `switchToDom: shadow host not found for selector ${selector}`
+                        : resolution.error,
+                };
             }
-            if (!host.shadowRoot) {
-                return { ok: false, error: `switchToDom: shadow root unavailable for selector ${selector}` };
+            const host = resolution.host;
+            const shadowRoot = host.shadowRoot || (window.__qaClosedShadowRoots && window.__qaClosedShadowRoots.get(host)) || null;
+            if (!shadowRoot) {
+                return {
+                    ok: false,
+                    needsClosedShadowSeed: true,
+                    error: `switchToDom: shadow root unavailable for selector ${selector}`,
+                };
             }
-            window.__qaCurrentShadowRoot = host.shadowRoot;
+            window.__qaCurrentShadowRoot = shadowRoot;
             return { ok: true };
         }, selector);
         if (!result?.ok) {
+            if (result?.needsClosedShadowSeed && allowSeedRetry) {
+                const seeded = await seedClosedShadowRoots(this.driver);
+                if (seeded > 0) {
+                    return this.switchToShadowHost(rawSelector, false);
+                }
+            }
             throw new Error(result?.error || `switchToDom: shadow host not found for selector ${selector}`);
         }
     };
@@ -3390,7 +3554,7 @@ class WebActions {
                 const iframeSelectorMatch = part.match(/^iframe\(selector=(.+)\)$/i);
                 if (iframeSelectorMatch) {
                     const selector = iframeSelectorMatch[1].trim();
-                    await this.driver.executeScript('window.__qaCurrentShadowRoot = null;');
+                    // Resolve while the shadow context is still active: the frame may live inside it.
                     const frame = await this.findElement(selector, { ...step, xPath: selector, highlight: false });
                     await this.driver.switchTo().frame(frame);
                     await this.driver.executeScript('window.__qaCurrentShadowRoot = null;');
@@ -3408,34 +3572,62 @@ class WebActions {
                     .map(token => token.trim())
                     .filter(Boolean);
                 if (directShadowChain.length > 1) {
+                    const enterShadowHost = selector => this.driver.executeScript(function (rawSelector) {
+                        const selector = String(rawSelector || '').trim();
+                        const root = window.__qaCurrentShadowRoot || document;
+                        let query = selector;
+                        let hasIndex = false;
+                        let index = 0;
+                        const indexMatch = selector.match(/(.*)(\[\d+\])$/);
+                        if (indexMatch) {
+                            query = indexMatch[1].trim();
+                            index = parseInt(indexMatch[2].replace('[', '').replace(']', ''), 10) || 0;
+                            hasIndex = true;
+                        }
+                        let matches = [];
+                        try {
+                            matches = Array.from(root.querySelectorAll?.(query) || []);
+                        } catch (_) {}
+                        if (!matches.length) {
+                            return { ok: false, error: `switchToDom: shadow host not found for selector ${selector}` };
+                        }
+                        if (hasIndex) {
+                            if (!matches[index]) {
+                                return { ok: false, error: `switchToDom: shadow host not found for selector ${selector}` };
+                            }
+                        } else if (matches.length > 1) {
+                            return { ok: false, error: `switchToDom: ambiguous shadow host selector ${selector} (${matches.length} matches)` };
+                        }
+                        const host = hasIndex ? matches[index] : matches[0];
+                        const shadowRoot = host.shadowRoot || (window.__qaClosedShadowRoots && window.__qaClosedShadowRoots.get(host)) || null;
+                        if (!shadowRoot) {
+                            return {
+                                ok: false,
+                                needsClosedShadowSeed: true,
+                                error: `switchToDom: shadow root unavailable for selector ${selector}`,
+                            };
+                        }
+                        window.__qaCurrentShadowRoot = shadowRoot;
+                        return { ok: true };
+                    }, selector);
                     for (const token of directShadowChain) {
                         const selector = token.trim();
                         if (!selector) {
                             continue;
                         }
-                        const result = await this.driver.executeScript(function (rawSelector) {
-                            const selector = String(rawSelector || '').trim();
-                            const root = window.__qaCurrentShadowRoot || document;
-                            let host = null;
-                            try {
-                                host = root.querySelector?.(selector) || null;
-                            } catch (_) {}
-                            if (!host) {
-                                return { ok: false, error: `switchToDom: shadow host not found for selector ${selector}` };
+                        let result = await enterShadowHost(selector);
+                        if (!result?.ok && result?.needsClosedShadowSeed) {
+                            const seeded = await seedClosedShadowRoots(this.driver);
+                            if (seeded > 0) {
+                                result = await enterShadowHost(selector);
                             }
-                            if (!host.shadowRoot) {
-                                return { ok: false, error: `switchToDom: shadow root unavailable for selector ${selector}` };
-                            }
-                            window.__qaCurrentShadowRoot = host.shadowRoot;
-                            return { ok: true };
-                        }, selector);
+                        }
                         if (!result?.ok) {
                             throw new Error(result?.error || `switchToDom: shadow host not found for selector ${selector}`);
                         }
                     }
                     continue;
                 }
-
                 // A bare selector is what the spy emits when the element sits inside exactly
                 // one shadow host: treat it as that host, defaulting to CSS when unprefixed.
                 await this.switchToShadowHost(/^(id|name|css)=/i.test(part) ? part : `css=${part}`);
@@ -3730,7 +3922,16 @@ class WebActions {
         }
     };
 
-    async visitXPathRecorderContexts(visitor) {
+    // Walks switch the shared driver between frame contexts, so two walks running at the
+    // same time (start / periodic sync / deferred cleanup / fetch) corrupt each other.
+    visitXPathRecorderContexts(visitor) {
+        const run = () => this.runXPathRecorderContextWalk(visitor);
+        const next = this.recorderContextWalkChain.then(run, run);
+        this.recorderContextWalkChain = next.then(() => undefined, () => undefined);
+        return next;
+    }
+
+    async runXPathRecorderContextWalk(visitor) {
         if (!this.driver) {
             return;
         }
@@ -3750,52 +3951,171 @@ class WebActions {
         } catch (_) {}
 
         try {
-            const walk = async (depth, iframeChain) => {
-                await visitor(depth, iframeChain);
-                let frames = [];
-                try {
-                    frames = await this.driver.findElements(By.css('iframe, frame'));
-                } catch (_) {
-                    frames = [];
-                }
-                for (let index = 0; index < frames.length; index++) {
-                    let entered = false;
-                    try {
-                        const currentFrames = await this.driver.findElements(By.css('iframe, frame'));
-                        if (index >= currentFrames.length) {
+            // WebDriver's CSS engine does not pierce shadow roots, so frames hosted inside
+            // open shadow roots have to be enumerated from the page itself.
+            const collectFrameContexts = async () => this.driver.executeScript(function () {
+                const quoteXpath = value => {
+                    const text = String(value ?? '');
+                    if (!text.includes("'")) return `'${text}'`;
+                    if (!text.includes('"')) return `"${text}"`;
+                    return `concat('${text.split("'").join(`', "'", '`)}')`;
+                };
+                const cssEscape = value =>
+                    String(value ?? '').replace(/([ !\"#$%&'()*+,./:;<=>?@[\\\]^`{|}~])/g, '\\$1');
+                const buildCss = element => {
+                    if (element.id) return `#${cssEscape(element.id)}`;
+                    const name = String(element.getAttribute?.('name') || '').trim();
+                    if (name) return `${element.tagName.toLowerCase()}[name=\"${cssEscape(name)}\"]`;
+                    const classes = Array.from(element.classList || []).filter(Boolean).slice(0, 2);
+                    let part = String(element.tagName || '').toLowerCase();
+                    if (classes.length) {
+                        part += `.${classes.map(cssEscape).join('.')}`;
+                    }
+                    return part;
+                };
+                const buildUniqueCss = element => {
+                    if (!element || element.nodeType !== Node.ELEMENT_NODE) return buildCss(element);
+                    const rootNode = element.getRootNode?.();
+                    const scope = rootNode && rootNode.querySelectorAll ? rootNode : document;
+                    const isUnique = selector => {
+                        try {
+                            const matches = Array.from(scope.querySelectorAll(selector));
+                            return matches.length === 1 && matches[0] === element;
+                        } catch (_) {
+                            return false;
+                        }
+                    };
+                    const escapeAttr = value => String(value ?? '').replace(/["\\]/g, '\\$&');
+                    const isVolatileId = id => {
+                        const text = String(id || '').trim();
+                        if (!text) return true;
+                        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text)) return true;
+                        if (/^[0-9a-f]{10,}$/i.test(text)) return true;
+                        return /^\d{6,}$/.test(text);
+                    };
+                    const tag = String(element.tagName || '').toLowerCase();
+                    if (!tag) return buildCss(element);
+                    for (const attr of ['data-test-id', 'data-testid', 'slot', 'aria-label', 'name', 'placeholder', 'title', 'role']) {
+                        const value = String(element.getAttribute?.(attr) || '').trim();
+                        if (!value) continue;
+                        const candidate = `${tag}[${attr}="${escapeAttr(value)}"]`;
+                        if (isUnique(candidate)) return candidate;
+                    }
+                    const id = String(element.id || '').trim();
+                    if (id && !isVolatileId(id)) {
+                        const candidate = `#${cssEscape(id)}`;
+                        if (isUnique(candidate)) return candidate;
+                    }
+                    const nthOfType = node => {
+                        let index = 1;
+                        let sibling = node.previousElementSibling;
+                        while (sibling) {
+                            if (sibling.tagName === node.tagName) index += 1;
+                            sibling = sibling.previousElementSibling;
+                        }
+                        return index;
+                    };
+                    const segmentFor = node => {
+                        let segment = String(node.tagName || '').toLowerCase();
+                        const nodeClasses = Array.from(node.classList || []).filter(Boolean).slice(0, 2);
+                        if (nodeClasses.length) segment += `.${nodeClasses.map(cssEscape).join('.')}`;
+                        if (node.parentElement) {
+                            const sameTagSiblings = Array.from(node.parentElement.children).filter(sibling => sibling.tagName === node.tagName).length;
+                            if (sameTagSiblings > 1) segment += `:nth-of-type(${nthOfType(node)})`;
+                        }
+                        return segment;
+                    };
+                    const parts = [];
+                    let node = element;
+                    while (node && node.nodeType === Node.ELEMENT_NODE && parts.length < 12) {
+                        parts.unshift(segmentFor(node));
+                        const candidate = parts.join(' > ');
+                        if (isUnique(candidate)) return candidate;
+                        node = node.parentElement;
+                    }
+                    return parts.join(' > ') || buildCss(element);
+                };
+                const shadowHostsFor = element => {
+                    const hosts = [];
+                    let node = element;
+                    while (node) {
+                        let root = null;
+                        try {
+                            root = node.getRootNode?.();
+                        } catch (_) {
+                            root = null;
+                        }
+                        const host = root?.host;
+                        if (!host || host === node) {
                             break;
                         }
-                        const frameDescriptor = await this.driver.executeScript(function (frameElement, frameIndex) {
-                            const quoteXpath = value => {
-                                const text = String(value ?? '');
-                                if (!text.includes("'")) return `'${text}'`;
-                                if (!text.includes('"')) return `"${text}"`;
-                                return `concat('${text.split("'").join(`', "'", '`)}')`;
-                            };
-                            const cssEscape = value =>
-                                String(value ?? '').replace(/([ !\"#$%&'()*+,./:;<=>?@[\\\]^`{|}~])/g, '\\$1');
-                            const buildCss = element => {
-                                if (element.id) return `#${cssEscape(element.id)}`;
-                                const name = String(element.getAttribute?.('name') || '').trim();
-                                if (name) return `${element.tagName.toLowerCase()}[name=\"${cssEscape(name)}\"]`;
-                                const classes = Array.from(element.classList || []).filter(Boolean).slice(0, 2);
-                                let part = String(element.tagName || '').toLowerCase();
-                                if (classes.length) {
-                                    part += `.${classes.map(cssEscape).join('.')}`;
-                                }
-                                return part || `iframe:nth-of-type(${frameIndex + 1})`;
-                            };
-                        const id = String(frameElement?.id || '').trim();
-                        if (id) {
-                            return { label: `Iframe ${frameIndex + 1}`, kind: 'xpath', selector: `//*[@id=${quoteXpath(id)}]` };
+                        hosts.unshift(buildUniqueCss(host));
+                        node = host;
+                    }
+                    return hosts;
+                };
+                const frames = [];
+                const visit = (root, seen) => {
+                    const visited = seen || new Set();
+                    if (!root || visited.has(root)) return;
+                    visited.add(root);
+                    Array.prototype.forEach.call(root.querySelectorAll ? root.querySelectorAll('*') : [], element => {
+                        if (element.shadowRoot) {
+                            visit(element.shadowRoot, visited);
                         }
-                        const name = String(frameElement?.getAttribute?.('name') || '').trim();
-                        if (name) {
-                            return { label: `Iframe ${frameIndex + 1}`, kind: 'xpath', selector: `//*[@name=${quoteXpath(name)}]` };
+                        if (element.tagName !== 'IFRAME' && element.tagName !== 'FRAME') {
+                            return;
                         }
-                        return { label: `Iframe ${frameIndex + 1}`, kind: 'css', selector: buildCss(frameElement) };
-                    }, currentFrames[index], index);
-                        await this.driver.switchTo().frame(currentFrames[index]);
+                        const label = `Iframe ${frames.length + 1}`;
+                        const id = String(element.id || '').trim();
+                        const name = String(element.getAttribute?.('name') || '').trim();
+                        const descriptor = id
+                            ? { label, kind: 'xpath', selector: `//*[@id=${quoteXpath(id)}]` }
+                            : name
+                                ? { label, kind: 'xpath', selector: `//*[@name=${quoteXpath(name)}]` }
+                                : { label, kind: 'css', selector: buildCss(element) };
+                        frames.push({
+                            element,
+                            descriptor: {
+                                ...descriptor,
+                                cssSelector: buildUniqueCss(element),
+                                shadowHosts: shadowHostsFor(element),
+                            },
+                        });
+                    });
+                };
+                visit(document);
+                try {
+                    const closedRoots = window.__qaClosedShadowRoots;
+                    if (closedRoots && typeof closedRoots.forEach === 'function') {
+                        const seen = new Set();
+                        closedRoots.forEach(root => visit(root, seen));
+                    }
+                } catch (_) {}
+                return {
+                    elements: frames.map(frame => frame.element),
+                    descriptors: frames.map(frame => frame.descriptor),
+                };
+            });
+            const walk = async (depth, iframeChain) => {
+                await visitor(depth, iframeChain);
+                let frameCount = 0;
+                try {
+                    const initial = await collectFrameContexts();
+                    frameCount = Array.isArray(initial?.elements) ? initial.elements.length : 0;
+                } catch (_) {
+                    frameCount = 0;
+                }
+                for (let index = 0; index < frameCount; index++) {
+                    let entered = false;
+                    try {
+                        const contexts = await collectFrameContexts();
+                        const frameElement = contexts?.elements?.[index];
+                        const frameDescriptor = contexts?.descriptors?.[index];
+                        if (!frameElement || !frameDescriptor) {
+                            break;
+                        }
+                        await this.driver.switchTo().frame(frameElement);
                         entered = true;
                         await walk(depth + 1, [...iframeChain, frameDescriptor]);
                     } catch (_) {
@@ -4053,6 +4373,9 @@ class WebActions {
             try {
                 lastWebActionsInstance = this;
                 console.log('[spy-recorder] start requested');
+                if (!(await this.hasValidSession())) {
+                    throw new Error('WebDriver session is not active. Please launch the browser again.');
+                }
                 this.recorderLifecycleSeq += 1;
                 this.recorderRunId += 1;
                 this.cancelDeferredRecorderCleanup();
@@ -4087,13 +4410,31 @@ class WebActions {
                     document.getElementById('qa-selectorhub-overlay')?.remove();
                     document.getElementById('qa-selectorhub-tip')?.remove();
                 });
+                // A new spy session starts from the page root: clear shadow context that an
+                // earlier switchToDom may have left in the top window or in frame windows.
+                await this.visitXPathRecorderContexts(async () => {
+                    await this.driver.executeScript('window.__qaCurrentShadowRoot = null;');
+                });
+                // Closed shadow roots cannot be read through element.shadowRoot, so subscribe to
+                // future attachShadow calls and register roots that already exist in every window.
+                await installClosedShadowHook(this.driver);
+                await this.visitXPathRecorderContexts(async () => {
+                    await this.driver.executeScript(CLOSED_SHADOW_HOOK_SOURCE).catch(() => {});
+                });
+                await seedClosedShadowRoots(this.driver);
                 await this.injectXPathRecorderHooks(0, [], this.recorderRunId);
                 // Ensure iframe contexts are hooked immediately so first interaction inside frames is captured.
                 await this.syncXPathRecorderHooks();
                 this.scheduleXPathRecorderSyncLoop();
                 console.log('[spy-recorder] start armed');
             } catch (error) {
+                this.recorderActive = false;
+                if (this.recorderSyncTimer) {
+                    clearTimeout(this.recorderSyncTimer);
+                    this.recorderSyncTimer = null;
+                }
                 console.error('Error starting XPath recorder:', error);
+                throw error;
             }
         });
     }
@@ -4316,7 +4657,29 @@ class WebActions {
                         }
                     }
                     try {
-                        const frames = Array.from(win.document?.querySelectorAll?.('iframe, frame') || []);
+                        // Frames inside open shadow roots are invisible to querySelectorAll.
+                        const frames = [];
+                        const collectFrames = (root, seen) => {
+                            const visited = seen || new Set();
+                            if (!root || visited.has(root)) return;
+                            visited.add(root);
+                            Array.prototype.forEach.call(root?.querySelectorAll ? root.querySelectorAll('*') : [], element => {
+                                if (element.shadowRoot) {
+                                    collectFrames(element.shadowRoot, visited);
+                                }
+                                if (element.tagName === 'IFRAME' || element.tagName === 'FRAME') {
+                                    frames.push(element);
+                                }
+                            });
+                        };
+                        collectFrames(win.document);
+                        try {
+                            const closedRoots = win.__qaClosedShadowRoots;
+                            if (closedRoots && typeof closedRoots.forEach === 'function') {
+                                const seen = new Set();
+                                closedRoots.forEach(root => collectFrames(root, seen));
+                            }
+                        } catch (_) {}
                         frames.forEach(frame => {
                             try {
                                 if (frame.contentWindow) {
@@ -4424,9 +4787,11 @@ class WebActions {
             }
             return { paths: [], locator: '', value: '', locatorKind: '', iframeChain: [], shadowChain: [], tip: '', source: 'none', capturedAt: null };
         } catch (error) {
-            if (!isIgnorableDriverShutdownError(error)) {
-                console.error('Error fetching recorded XPath:', error);
+            if (isIgnorableDriverShutdownError(error)) {
+                this.recorderActive = false;
+                return { paths: [], locator: '', value: '', locatorKind: '', iframeChain: [], shadowChain: [], tip: '', source: 'inactive', capturedAt: null };
             }
+            console.error('Error fetching recorded XPath:', error);
             return { paths: [], locator: '', value: '', locatorKind: '', iframeChain: [], shadowChain: [], tip: '', source: 'error', capturedAt: null };
         } finally {
             this.recorderFetchInFlight = false;
@@ -4439,6 +4804,8 @@ class WebActions {
             lastWebActionsInstance = this;
             this.advancedSpyActive = true;
             await this.driver.switchTo().defaultContent();
+            await installClosedShadowHook(this.driver);
+            await seedClosedShadowRoots(this.driver);
             await this.injectAdvancedSpyHooks(0, []);
             Promise.resolve().then(async () => {
                 try {
@@ -4544,6 +4911,11 @@ module.exports = {
     clearLastWebActionsInstance,
     removeActiveWebDriver,
     quitWithTimeout,
+    activeDebugBrowserPorts,
+    DEFAULT_DEBUG_BROWSER_PORT,
+    getTrackedDebugBrowserPorts,
+    closeDebugBrowserOnPort,
+    closeTrackedDebugBrowsers,
 }
 
 

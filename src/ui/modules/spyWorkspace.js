@@ -155,11 +155,12 @@
         }
         if (!success) {
           const status = await Promise.resolve(express.getBrowserSessionStatus?.()).catch(() => null);
-          alertFn(
-            status && status.active === false
+          const message = status?.sessionExpired
+            ? 'The browser session has ended. Click Launch Browser or Launch Debug Browser to reconnect, then start the Spy again.'
+            : status && status.active === false
               ? 'The test browser is not ready yet. If you just launched it, wait for the connection to finish, then start the Spy again.'
-              : 'Test browser is not launched.',
-          );
+              : 'Test browser is not launched.';
+          alertFn(message);
           await stopSpyInspection();
           return;
         }

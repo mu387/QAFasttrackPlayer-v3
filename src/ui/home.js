@@ -371,6 +371,7 @@ const apiWorkspaceModule = window.createApiWorkspaceModule({
     const value = String(payload || '').trim();
     if (!value) return;
     testKeyword.value = 'apiCall';
+    applyKeywordInputHints(testKeyword.value);
     testValue.value = value;
     testLocator.value = '';
     workspaceModeModule?.setWorkspaceMode('runner');
@@ -455,6 +456,7 @@ const networkCaptureModule = window.createNetworkCaptureModule({
   setNetworkCaptureStatus,
   setManualApiDraft: (apiStepValue, { message = 'Captured request converted into apiCall draft.', skipOutput = false } = {}) => {
     testKeyword.value = 'apiCall';
+    applyKeywordInputHints(testKeyword.value);
     testValue.value = apiStepValue;
     testLocator.value = '';
     if (!skipOutput) {
@@ -489,6 +491,7 @@ advancedSpyWorkspaceModule = window.createAdvancedSpyWorkspaceModule({
     }
     if (preferredKeyword) {
       testKeyword.value = preferredKeyword;
+      applyKeywordInputHints(testKeyword.value);
     }
     workspaceModeModule.setWorkspaceMode('runner');
   },
@@ -763,6 +766,7 @@ function initCaptureEditModalActions() {
   apiWorkspaceCaptureEditSaveBtn?.addEventListener('click', () => {
     const payload = readCaptureEditPayloadFromModal();
     testKeyword.value = 'apiCall';
+    applyKeywordInputHints(testKeyword.value);
     testValue.value = payload;
     testLocator.value = '';
     populateApiWorkspaceFromApiCallValue(payload);
@@ -1339,6 +1343,17 @@ const keywordArr = [
   },
 
   {
+    id: null,
+    name: 'Send Key',
+    value: 'sendKey',
+    client_id: null,
+    keyword_combination_ids: null,
+    created_at: '2023-03-28T14:38:45.000000Z',
+    updated_at: '2023-03-28T14:38:45.000000Z',
+    keyword_combination_names: null,
+  },
+
+  {
     id: 29,
     name: 'Exist',
     value: 'exist',
@@ -1848,6 +1863,67 @@ keywordArr.forEach(k => {
   reExecuteModalKeyword.append(optionClone);
 });
 
+// Placeholder hints per keyword: they only show while the field is empty and are never submitted.
+const KEYWORD_VALUE_HINTS = {
+  sendkeys: 'Type text into the element · example: demo@acme.com',
+  sendkey: "One action per step — selectall | clear | tab | enter | escape | home | backspace | keyup | keydown | click | hover | focusout | acceptalert | dismissalert · target from the Locator field, or inline: clear >> locator=//*[@id='email']",
+  select: 'Select by visible text, or text=Mobile | value=tablet | index=2 | multiple=Mobile >> Tablet',
+  click: 'Leave empty for a normal click · on | off forces the checkbox state',
+  switchtoiframe: "Frame chain separated by >> · example: //*[@id='f1'] >> //*[@id='f2'] · or default to return to the page",
+  switchtodom: 'Shadow + frame chain separated by -> · example: shadow(host=css=qf-add-device) -> iframe(selector=css=#frame) -> shadow(host=css=#fieldHost) · or default',
+  wait: 'Milliseconds · example: 2000',
+  scrolltotext: 'Visible text to scroll to · example: Sign in',
+  verifytextonalert: 'Expected alert text · example: Saved successfully',
+  alertsettext: 'Text to type into the alert · example: QA note',
+  getelementvalue: 'Attribute to read (value, href, class …) or isselected | isenabled | isdisplayed | gettext',
+  getcookievalue: 'Cookie name · example: sessionid',
+  switchbrowser: 'Window number · example: 2 (1 = first tab)',
+  connectpdf: 'Absolute PDF path · example: C:\\files\\report.pdf',
+  verifypdftext: 'Text expected inside the PDF · example: Invoice total',
+  deletepdffile: 'Absolute PDF path · example: C:\\files\\report.pdf',
+  mobilefill: 'Text to type · example: hello@example.com',
+  mobilescrolltotext: 'Visible text to scroll to · example: Continue',
+  mobileelementvalidate: 'Expected visible text · example: Welcome back',
+  mobileswitchcontext: 'Context name · example: NATIVE_APP',
+  launchbrowser: 'Browser name · example: chrome (firefox | edge | safari also supported)',
+  launchdebugbrowser: 'chrome | edge · optional: chrome >> port=9223 >> profile=C:\\chrome-profile',
+  connectbrowser: 'Attaches to a running debug browser · example: chrome >> port=9222',
+  dragdrop: 'Uses the Locator field only · example locator: source || target',
+  apicall: 'Built by the API workspace — capture a request or edit the generated step below',
+};
+
+const NO_VALUE_KEYWORDS = [
+  'exist', 'selectall', 'clearinput', 'hoverelement', 'rightclick', 'doubleclick', 'scrolltoelement',
+  'alertaccept', 'alertdismiss', 'closebrowser',
+  'mobileelementexist', 'mobileelementnotexist', 'mobilehidekeyboard',
+  'mobileback', 'mobiletap', 'mobiledoubletap', 'mobilelongpress',
+];
+NO_VALUE_KEYWORDS.forEach(key => {
+  KEYWORD_VALUE_HINTS[key] = 'No value needed — this keyword works from the Locator field.';
+});
+
+const KEYWORD_LOCATOR_HINTS = {
+  switchtodom: 'Optional — only needed when the value carries locator=…',
+  switchtoiframe: 'Optional — only needed when the value carries locator=…',
+  sendkey: 'Target element · optional when the value carries locator=…',
+  dragdrop: 'source || target (both locators in one field)',
+  wait: 'Not required for this keyword',
+  closebrowser: 'Not required for this keyword',
+  launchbrowser: 'Not required for this keyword',
+  launchdebugbrowser: 'Not required for this keyword',
+  connectbrowser: 'Not required for this keyword',
+  apicall: 'Not required for this keyword',
+};
+
+function applyKeywordInputHints(keyword) {
+  const key = String(keyword || '').trim().toLowerCase();
+  testValue.placeholder = KEYWORD_VALUE_HINTS[key] || 'value';
+  testLocator.placeholder = KEYWORD_LOCATOR_HINTS[key] || 'locator';
+}
+
+testKeyword.addEventListener('change', () => applyKeywordInputHints(testKeyword.value));
+applyKeywordInputHints(testKeyword.value);
+
 const setLaunchButtonState = running => browserSessionController.setLaunchButtonState(running);
 
 spyWorkspaceModule = window.createSpyWorkspaceModule({
@@ -1903,7 +1979,8 @@ apiWorkspaceResetBtn?.addEventListener('click', () => {
       spyWorkspaceModule.stopSpyInspectionSync({ notifyRemote: false });
     }
   express.stopNetworkCapture?.();
-  express.closeTestBrowser();
+  // Keep a debug browser alive across app close so it can be re-attached later.
+  express.closeTestBrowser({ closeDebugBrowser: false });
   setLaunchButtonState(false);
 });
 
