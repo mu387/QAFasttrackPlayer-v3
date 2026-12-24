@@ -18,6 +18,7 @@ const {
   Select,
 } = require('selenium-webdriver');
 const { WebActions } = require('../ui/automation/webActions');
+const { seedClosedShadowRoots, sendKeysToElement } = require('./closedShadowSupport');
 
 const launchBrowser = async (step,implicitWait=10000) => {
   // Browser.CHROME
@@ -153,6 +154,8 @@ const findStrategy = path => {
     return 'id';
   } else if (/^name=(.*)(\[\d+\])?$/.test(path)) {
     return 'name';
+  } else if (/^css=(.*)(\[\d+\])?$/.test(path)) {
+    return 'css';
   } else if (/^linkText=(.*)(\[\d+\])?$/.test(path)) {
     return 'linkText';
   } else if (/^partialLinkText=(.*)(\[\d+\])?$/.test(path)) {
@@ -183,6 +186,8 @@ const findElementBy = path => {
         return By.id(elAddress);
       case 'name':
         return By.name(elAddress);
+      case 'css':
+        return By.css(elAddress);
       case 'linkText':
         return By.linkText(elAddress);
       case 'partialLinkText':
@@ -204,16 +209,63 @@ const findElementBy = path => {
 
 const findElement = async (driver, path) => {
   try {
-    const elements = await driver.findElements(findElementBy(path));
     let element;
-
-    if (Array.isArray(elements) && elements.length > 1) {
-      const parts = path.match(/(.*)(\[\d+\])$/);
-      element = elements[parseInt(parts[2].replace('[', '').replace(']', ''))];
-    } else if (elements[0]) {
-      element = elements[0];
-    } else {
-      throw new Error('Element not found');
+    const shadowContextActive = await driver.executeScript('return !!window.__qaCurrentShadowRoot;').catch(() => false);
+    if (shadowContextActive) {
+      const strategy = findStrategy(path);
+      if (['css', 'id', 'name'].includes(strategy)) {
+        const parts = path.match(/(.*)(\[\d+\])$/);
+        let index = 0;
+        if (Array.isArray(parts) && parts.length > 2) {
+          index = parseInt(parts[2].replace('[', '').replace(']', ''), 10) || 0;
+        }
+        element = await driver.executeScript(function (rawPath, currentIndex) {
+          const path = String(rawPath || '').trim();
+          const root = window.__qaCurrentShadowRoot;
+          if (!root) return null;
+          const normalize = value => String(value ?? '').trim().replace(/^["']|["']$/g, '');
+          let selector = path;
+          let strategy = 'css';
+          if (/^id=/.test(path)) {
+            strategy = 'id';
+            selector = normalize(path.slice(3));
+          } else if (/^name=/.test(path)) {
+            strategy = 'name';
+            selector = normalize(path.slice(5));
+          } else if (/^css=/.test(path)) {
+            strategy = 'css';
+            selector = path.slice(4).trim();
+          }
+          let matches = [];
+          try {
+            if (strategy === 'id') {
+              const found = root.querySelector(`#${CSS.escape(selector)}`);
+              matches = found ? [found] : [];
+            } else if (strategy === 'name') {
+              matches = Array.from(root.querySelectorAll(`[name="${CSS.escape(selector)}"]`));
+            } else {
+              matches = Array.from(root.querySelectorAll(selector));
+            }
+          } catch (_) {
+            matches = [];
+          }
+          return matches[currentIndex] || matches[0] || null;
+        }, path, index);
+        if (!element) {
+          throw new Error('Element not found');
+        }
+      }
+    }
+    if (!element) {
+      const elements = await driver.findElements(findElementBy(path));
+      if (Array.isArray(elements) && elements.length > 1) {
+        const parts = path.match(/(.*)(\[\d+\])$/);
+        element = elements[parseInt(parts[2].replace('[', '').replace(']', ''))];
+      } else if (elements[0]) {
+        element = elements[0];
+      } else {
+        throw new Error('Element not found');
+      }
     }
  await driver.executeScript(function (target) {
   if (!target) return;
@@ -337,7 +389,7 @@ const findElement = async (driver, path) => {
 
 const sendKeys = async (driver, step) => {
   const el = await findElement(driver, step.xPath);
-  return await el.sendKeys(step.value);
+  return await sendKeysToElement(driver, el, step.value);
 };
 
 const sendKey = async (driver, step) => {
@@ -1009,6 +1061,7 @@ const switchToIframe = async (driver, step) => {
     console.log(`Switched to iframe: ${step.value}`);
     if (step.value === 'default') {
       await driver.switchTo().defaultContent();
+      await driver.executeScript('window.__qaCurrentShadowRoot = null;').catch(() => {});
       console.log('Switched to default content');
       return `switched back to default context`;
       } else {
@@ -1021,8 +1074,19 @@ const switchToIframe = async (driver, step) => {
         throw new Error('switchToIframe: missing iframe selector');
       }
       for (const frameSelector of frameSelectors) {
-        const el = await findElement(driver, frameSelector);
+        // Spy chains can contain bare CSS (a frame with no id/name becomes `iframe.frame`),
+        // while unprefixed selectors default to XPath, so fall back to CSS before failing.
+        let el;
+        try {
+          el = await findElement(driver, frameSelector);
+        } catch (error) {
+          if (/^(id|name|css|linkText|partialLinkText|tagName)=/.test(frameSelector)) {
+            throw error;
+          }
+          el = await findElement(driver, `css=${frameSelector}`);
+        }
         await driver.switchTo().frame(el);
+        await driver.executeScript('window.__qaCurrentShadowRoot = null;').catch(() => {});
         try {
           await driver.wait(
             async () => {
@@ -1090,13 +1154,61 @@ const switchToDom = async (driver, step) => {
       const iframeSelectorMatch = part.match(/^iframe\(selector=(.+)\)$/i);
       if (iframeSelectorMatch) {
         const selector = iframeSelectorMatch[1].trim();
-        await driver.executeScript('window.__qaCurrentShadowRoot = null;');
-        const strategy = selector.startsWith('css=') ? By.css(selector.slice(4)) : selector.startsWith('id=') ? By.id(selector.slice(3)) : selector.startsWith('name=') ? By.name(selector.slice(5)) : By.xpath(selector);
-        const elements = await driver.findElements(strategy);
-        if (!elements[0]) {
-          throw new Error(`switchToDom: iframe not found for selector ${selector}`);
+        // The frame may live inside the active shadow root, so resolve it before clearing.
+        let frameElement = await driver.executeScript(function (rawSelector) {
+          const root = window.__qaCurrentShadowRoot;
+          if (!root) return null;
+          const selector = String(rawSelector || '').trim();
+          const normalize = value => String(value ?? '').trim().replace(/^["']|["']$/g, '');
+          let body = selector;
+          let strategy = 'xpath';
+          if (/^css=/i.test(selector)) {
+            strategy = 'css';
+            body = selector.slice(4).trim();
+          } else if (/^id=/i.test(selector)) {
+            strategy = 'id';
+            body = normalize(selector.slice(3));
+          } else if (/^name=/i.test(selector)) {
+            strategy = 'name';
+            body = normalize(selector.slice(5));
+          }
+          let hasIndex = false;
+          let index = 0;
+          const indexMatch = body.match(/(.*)(\[\d+\])$/);
+          if (indexMatch) {
+            body = indexMatch[1].trim();
+            index = parseInt(indexMatch[2].replace('[', '').replace(']', ''), 10) || 0;
+            hasIndex = true;
+          }
+          let matches = [];
+          try {
+            if (strategy === 'id') {
+              const found = root.querySelector(`#${CSS.escape(body)}`);
+              matches = found ? [found] : [];
+            } else if (strategy === 'css') {
+              matches = Array.from(root.querySelectorAll(body) || []);
+            } else if (strategy === 'name') {
+              matches = Array.from(root.querySelectorAll(`[name="${CSS.escape(body)}"]`) || []);
+            } else {
+              const doc = root.ownerDocument || document;
+              const found = doc.evaluate(body, root, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
+              matches = found ? [found] : [];
+            }
+          } catch (_) {
+            matches = [];
+          }
+          return hasIndex ? matches[index] || null : matches[0] || null;
+        }, selector).catch(() => null);
+        if (!frameElement) {
+          await driver.executeScript('window.__qaCurrentShadowRoot = null;');
+          const strategy = selector.startsWith('css=') ? By.css(selector.slice(4)) : selector.startsWith('id=') ? By.id(selector.slice(3)) : selector.startsWith('name=') ? By.name(selector.slice(5)) : By.xpath(selector);
+          const elements = await driver.findElements(strategy);
+          if (!elements[0]) {
+            throw new Error(`switchToDom: iframe not found for selector ${selector}`);
+          }
+          frameElement = elements[0];
         }
-        await driver.switchTo().frame(elements[0]);
+        await driver.switchTo().frame(frameElement);
         await driver.executeScript('window.__qaCurrentShadowRoot = null;');
         continue;
       }
@@ -1104,32 +1216,83 @@ const switchToDom = async (driver, step) => {
       const shadowMatch = part.match(/^shadow\(host=(.+)\)$/i);
       if (shadowMatch) {
         const hostSelector = shadowMatch[1].trim();
-        const result = await driver.executeScript(function (rawSelector) {
+        const enterShadowHost = () => driver.executeScript(function (rawSelector) {
           const selector = String(rawSelector || '').trim();
           const root = window.__qaCurrentShadowRoot || document;
           const normalize = value => String(value ?? '').trim().replace(/^["']|["']$/g, '');
-          let host = null;
+          const pickUnique = (candidates, hasIndex, index) => {
+            if (!candidates.length) return { ok: false, error: 'not-found' };
+            if (hasIndex) {
+              const picked = candidates[index];
+              return picked ? { ok: true, host: picked } : { ok: false, error: 'not-found' };
+            }
+            if (candidates.length > 1) {
+              return { ok: false, error: `switchToDom: ambiguous shadow host selector ${selector} (${candidates.length} matches)` };
+            }
+            return { ok: true, host: candidates[0] };
+          };
+          let body = /^id=|^name=|^css=/i.test(selector)
+            ? selector.slice(selector.indexOf('=') + 1).trim()
+            : selector;
+          // Trailing [n] picks a match by array index, matching findElement semantics.
+          let hasIndex = false;
+          let index = 0;
+          const indexMatch = body.match(/(.*)(\[\d+\])$/);
+          if (indexMatch) {
+            body = indexMatch[1].trim();
+            index = parseInt(indexMatch[2].replace('[', '').replace(']', ''), 10) || 0;
+            hasIndex = true;
+          }
+          let resolution;
           if (/^id=/.test(selector)) {
-            const id = normalize(selector.slice(3));
-            host = root instanceof ShadowRoot ? root.querySelector(`#${CSS.escape(id)}`) : document.getElementById(id);
+            const id = normalize(body);
+            const found = root instanceof ShadowRoot ? root.querySelector(`#${CSS.escape(id)}`) : document.getElementById(id);
+            resolution = found ? { ok: true, host: found } : { ok: false, error: 'not-found' };
           } else if (/^name=/.test(selector)) {
-            const name = normalize(selector.slice(5));
-            host = root.querySelector?.(`[name="${CSS.escape(name)}"]`) || null;
+            const name = normalize(body);
+            let candidates = [];
+            try {
+              candidates = Array.from(root.querySelectorAll?.(`[name="${CSS.escape(name)}"]`) || []);
+            } catch (_) {}
+            resolution = pickUnique(candidates, hasIndex, index);
           } else if (/^css=/.test(selector)) {
-            host = root.querySelector?.(selector.slice(4).trim()) || null;
+            let candidates = [];
+            try {
+              candidates = Array.from(root.querySelectorAll?.(body) || []);
+            } catch (_) {}
+            resolution = pickUnique(candidates, hasIndex, index);
           } else {
             const doc = root instanceof ShadowRoot ? root.ownerDocument : document;
-            host = doc.evaluate(selector, root, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
+            const found = doc.evaluate(body, root, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
+            resolution = found ? { ok: true, host: found } : { ok: false, error: 'not-found' };
           }
-          if (!host) {
-            return { ok: false, error: `switchToDom: shadow host not found for selector ${selector}` };
+          if (!resolution.ok) {
+            return {
+              ok: false,
+              error: resolution.error === 'not-found'
+                ? `switchToDom: shadow host not found for selector ${selector}`
+                : resolution.error,
+            };
           }
-          if (!host.shadowRoot) {
-            return { ok: false, error: `switchToDom: shadow root unavailable for selector ${selector}` };
+          const host = resolution.host;
+          const shadowRoot = host.shadowRoot || (window.__qaClosedShadowRoots && window.__qaClosedShadowRoots.get(host)) || null;
+          if (!shadowRoot) {
+            return {
+              ok: false,
+              needsClosedShadowSeed: true,
+              error: `switchToDom: shadow root unavailable for selector ${selector}`,
+            };
           }
-          window.__qaCurrentShadowRoot = host.shadowRoot;
+          window.__qaCurrentShadowRoot = shadowRoot;
           return { ok: true };
         }, hostSelector);
+        let result = await enterShadowHost();
+        if (!result?.ok && result?.needsClosedShadowSeed) {
+          const seeded = await seedClosedShadowRoots(driver);
+          if (seeded > 0) {
+            result = await enterShadowHost();
+          }
+        }
         if (!result?.ok) {
           throw new Error(result?.error || `switchToDom: shadow host not found for selector ${hostSelector}`);
         }
@@ -1141,27 +1304,56 @@ const switchToDom = async (driver, step) => {
         .map(token => token.trim())
         .filter(Boolean);
       if (directShadowChain.length > 1) {
+        const enterShadowHost = selector => driver.executeScript(function (rawSelector) {
+          const selector = String(rawSelector || '').trim();
+          const root = window.__qaCurrentShadowRoot || document;
+          let query = selector;
+          let hasIndex = false;
+          let index = 0;
+          const indexMatch = selector.match(/(.*)(\[\d+\])$/);
+          if (indexMatch) {
+            query = indexMatch[1].trim();
+            index = parseInt(indexMatch[2].replace('[', '').replace(']', ''), 10) || 0;
+            hasIndex = true;
+          }
+          let matches = [];
+          try {
+            matches = Array.from(root.querySelectorAll?.(query) || []);
+          } catch (_) {}
+          if (!matches.length) {
+            return { ok: false, error: `switchToDom: shadow host not found for selector ${selector}` };
+          }
+          if (hasIndex) {
+            if (!matches[index]) {
+              return { ok: false, error: `switchToDom: shadow host not found for selector ${selector}` };
+            }
+          } else if (matches.length > 1) {
+            return { ok: false, error: `switchToDom: ambiguous shadow host selector ${selector} (${matches.length} matches)` };
+          }
+          const host = hasIndex ? matches[index] : matches[0];
+          const shadowRoot = host.shadowRoot || (window.__qaClosedShadowRoots && window.__qaClosedShadowRoots.get(host)) || null;
+          if (!shadowRoot) {
+            return {
+              ok: false,
+              needsClosedShadowSeed: true,
+              error: `switchToDom: shadow root unavailable for selector ${selector}`,
+            };
+          }
+          window.__qaCurrentShadowRoot = shadowRoot;
+          return { ok: true };
+        }, selector);
         for (const token of directShadowChain) {
           const selector = token.trim();
           if (!selector) {
             continue;
           }
-          const result = await driver.executeScript(function (rawSelector) {
-            const selector = String(rawSelector || '').trim();
-            const root = window.__qaCurrentShadowRoot || document;
-            let host = null;
-            try {
-              host = root.querySelector?.(selector) || null;
-            } catch (_) {}
-            if (!host) {
-              return { ok: false, error: `switchToDom: shadow host not found for selector ${selector}` };
+          let result = await enterShadowHost(selector);
+          if (!result?.ok && result?.needsClosedShadowSeed) {
+            const seeded = await seedClosedShadowRoots(driver);
+            if (seeded > 0) {
+              result = await enterShadowHost(selector);
             }
-            if (!host.shadowRoot) {
-              return { ok: false, error: `switchToDom: shadow root unavailable for selector ${selector}` };
-            }
-            window.__qaCurrentShadowRoot = host.shadowRoot;
-            return { ok: true };
-          }, selector);
+          }
           if (!result?.ok) {
             throw new Error(result?.error || `switchToDom: shadow host not found for selector ${selector}`);
           }

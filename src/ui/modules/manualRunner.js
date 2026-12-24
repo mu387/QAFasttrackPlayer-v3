@@ -78,6 +78,7 @@
       const allowEmptyLocator = [
         'closebrowser',
         'apicall',
+        'sendkey',
         'switchtoiframe',
         'switchtodom',
         'wait',
