@@ -213,13 +213,13 @@ const findElement = async (driver, path) => {
     const shadowContextActive = await driver.executeScript('return !!window.__qaCurrentShadowRoot;').catch(() => false);
     if (shadowContextActive) {
       const strategy = findStrategy(path);
-      if (['css', 'id', 'name'].includes(strategy)) {
+      if (['css', 'id', 'name', 'xPath'].includes(strategy)) {
         const parts = path.match(/(.*)(\[\d+\])$/);
         let index = 0;
         if (Array.isArray(parts) && parts.length > 2) {
           index = parseInt(parts[2].replace('[', '').replace(']', ''), 10) || 0;
         }
-        element = await driver.executeScript(function (rawPath, currentIndex) {
+        element = await driver.executeScript(function (rawPath, currentIndex, strategyHint) {
           const path = String(rawPath || '').trim();
           const root = window.__qaCurrentShadowRoot;
           if (!root) return null;
@@ -235,6 +235,9 @@ const findElement = async (driver, path) => {
           } else if (/^css=/.test(path)) {
             strategy = 'css';
             selector = path.slice(4).trim();
+          } else if (strategyHint === 'xPath') {
+            strategy = 'xpath';
+            selector = path;
           }
           let matches = [];
           try {
@@ -243,6 +246,19 @@ const findElement = async (driver, path) => {
               matches = found ? [found] : [];
             } else if (strategy === 'name') {
               matches = Array.from(root.querySelectorAll(`[name="${CSS.escape(selector)}"]`));
+            } else if (strategy === 'xpath') {
+              const doc = root.ownerDocument || document;
+              // Chrome rejects a ShadowRoot as an XPath context node; an element inside the
+              // root scopes absolute paths to that shadow tree.
+              const contextNode = root.firstElementChild;
+              matches = [];
+              if (contextNode) {
+                const result = doc.evaluate(selector, contextNode, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+                for (let i = 0; i < result.snapshotLength; i += 1) {
+                  const node = result.snapshotItem(i);
+                  if (node && node.nodeType === Node.ELEMENT_NODE) matches.push(node);
+                }
+              }
             } else {
               matches = Array.from(root.querySelectorAll(selector));
             }
@@ -250,7 +266,7 @@ const findElement = async (driver, path) => {
             matches = [];
           }
           return matches[currentIndex] || matches[0] || null;
-        }, path, index);
+        }, path, index, strategy);
         if (!element) {
           throw new Error('Element not found');
         }

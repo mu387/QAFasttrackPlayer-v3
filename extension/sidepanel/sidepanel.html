@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>QA FastTrack Advanced Spy — Lite</title>
+<link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <header class="head">
+    <div>
+      <h1>QA FastTrack Advanced Spy <span class="pill">Lite</span></h1>
+      <p class="sub">Advanced spy support for Salesforce, ServiceNow and any website</p>
+    </div>
+    <button id="settingsBtn" class="icon-btn" title="Account" aria-label="Account">i</button>
+  </header>
+
+  <section id="signup" class="card lead" hidden>
+    <div id="signupEmailView">
+      <h2>Create your free account</h2>
+      <p>Enter your email and set a password. Both free (<strong>Basic</strong>) and paid (<strong>Business</strong>) accounts verify email with a 6-digit code. Business email unlocks shadow DOM &amp; frame capture.</p>
+      <label class="field">Email
+        <input id="signupEmail" type="email" placeholder="you@company.com" autocomplete="email" />
+      </label>
+      <label class="field">Password
+        <input id="signupPassword" type="password" placeholder="At least 8 characters" autocomplete="new-password" minlength="8" />
+      </label>
+      <div class="row"><button id="signupContinue" class="btn primary">Continue — free</button></div>
+      <p id="signupError" class="error" hidden></p>
+      <p class="fine">We’ll email a 6-digit verification code to both personal and business emails. No spam; unsubscribe any time.</p>
+      <p class="fine"><strong>Free Basic forever.</strong> Business includes a <strong>14-day free trial</strong> — then $4.99/mo, $39/yr, or $99 lifetime (reg. $129). 30-day money-back guarantee; cancel anytime.</p>
+      <div class="actionsline"><button id="signInLink" class="linkbtn">Already have an account? Sign in</button></div>
+    </div>
+
+    <div id="signupVerifyView" hidden>
+      <h2>Check your inbox</h2>
+      <p>We sent a 6-digit code to <strong id="verifyEmailLabel"></strong>. Enter it to verify your email and finish account setup.</p>
+      <label class="field">Confirmation code
+        <input id="verifyCode" class="code-input" type="text" placeholder="000000" maxlength="6" inputmode="numeric" autocomplete="one-time-code" />
+      </label>
+      <p id="verifyDevHint" class="muted small" hidden></p>
+      <div class="row"><button id="verifyBtn" class="btn primary">Verify &amp; activate</button></div>
+      <div class="actionsline">
+        <button id="resendBtn" class="linkbtn">Resend code</button>
+        <button id="changeEmailBtn" class="linkbtn">Change email</button>
+      </div>
+      <p id="verifyError" class="error" hidden></p>
+    </div>
+
+    <div id="signupPersonalView" hidden>
+      <h2>Personal email detected</h2>
+      <div class="warn"><strong id="personalDomainLabel"></strong> is a personal domain. That gives you the <strong>Basic</strong> plan: regular DOM only — no shadow DOM, no iframes, no closed roots.</div>
+      <p>Use your work email for the full <strong>Advanced Spy Lite</strong> (shadow DOM + frames + closed roots). Basic still requires email verification.</p>
+      <p class="fine">Business includes a 14-day free trial — then $4.99/mo, $39/yr, or $99 lifetime (reg. $129). 30-day money-back guarantee; cancel anytime.</p>
+      <div class="row">
+        <button id="useWorkEmailBtn" class="btn primary">Use my work email</button>
+        <button id="continueBasicBtn" class="btn">Send code &amp; continue Basic</button>
+      </div>
+      <p id="personalError" class="error" hidden></p>
+    </div>
+
+    <div id="signupSignInView" hidden>
+      <h2>Sign in</h2>
+      <p>Use the email and password for your Spy Lite account.</p>
+      <label class="field">Email
+        <input id="signInEmail" type="email" placeholder="you@company.com" autocomplete="email" />
+      </label>
+      <label class="field">Password
+        <input id="signInPassword" type="password" placeholder="Your password" autocomplete="current-password" />
+      </label>
+      <div class="row"><button id="signInBtn" class="btn primary">Sign in</button></div>
+      <div class="actionsline"><button id="signUpBackBtn" class="linkbtn">Create a new account</button></div>
+      <p id="signInError" class="error" hidden></p>
+    </div>
+  </section>
+
+  <div id="tools" hidden>
+    <section class="card">
+      <div class="row between">
+        <span id="statusDot" class="dot" aria-hidden="true"></span>
+        <span id="statusText" class="status">Idle</span>
+        <span class="spacer"></span>
+        <span id="tabInfo" class="muted small"></span>
+      </div>
+      <div class="row between plan-row">
+        <span id="planBadge" class="badge"></span>
+        <span id="accountEmail" class="muted small"></span>
+      </div>
+      <div class="row">
+        <button id="startBtn" class="btn primary">Start Spy</button>
+        <button id="stopBtn" class="btn" disabled>Stop</button>
+        <button id="clearBtn" class="btn ghost">Clear</button>
+      </div>
+      <p id="errorText" class="error" hidden></p>
+    </section>
+
+    <section class="card" id="plansCard">
+      <div class="row between">
+        <h2>Business plans</h2>
+        <span class="tag">14-day free trial</span>
+      </div>
+      <p id="planStatus" class="muted small">Upgrade to Business for shadow DOM, frames, closed roots and all locators.</p>
+      <div class="plan-options">
+        <button type="button" class="plan-option" data-plan="monthly"><strong>$4.99</strong><span>/ month</span><em>Cancel anytime</em></button>
+        <button type="button" class="plan-option" data-plan="yearly"><strong>$39</strong><span>/ year</span><em>Best value · save ~35%</em></button>
+        <button type="button" class="plan-option" data-plan="lifetime"><strong>$99</strong><span>one-time</span><em>Launch price · <s>$129</s> regular</em></button>
+      </div>
+      <p class="fine">14-day free trial on every plan · 30-day money-back guarantee · cancel anytime.</p>
+      <div class="row" style="margin-top:6px">
+        <button id="manageBillingBtn" class="btn small" hidden>Manage billing</button>
+        <button id="refreshLicenseBtn" class="btn small ghost">Refresh license</button>
+      </div>
+      <p id="planMessage" class="muted small"></p>
+    </section>
+
+    <section class="card">
+      <div class="row between">
+        <h2>Live hover</h2>
+        <span id="liveTip" class="tag"></span>
+      </div>
+      <div id="liveBody">
+        <div class="live-line">
+          <span class="live-label">Locator</span>
+          <button id="copyLiveLocator" type="button" class="copy-icon-btn" title="Copy locator" aria-label="Copy locator" disabled><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
+          <code id="liveLocator">—</code>
+        </div>
+        <div id="livePathRow" class="live-line" hidden>
+          <span id="livePathLabel" class="live-label" title="Frame/shadow traversal steps (switchToIframe / switchToDom) — only needed when the element is inside an iframe or shadow root">Path</span>
+          <button id="copyLivePath" type="button" class="copy-icon-btn" title="Copy traversal path" aria-label="Copy traversal path" disabled><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
+          <code id="livePath">—</code>
+        </div>
+      </div>
+      <div id="liveLocked" hidden>
+        <p id="liveLockedText" class="locked">This element is inside shadow DOM or a frame. Shadow DOM &amp; frame capture needs a business email.</p>
+        <div class="lockrow"><button id="unlockBtn" class="btn small primary">Unlock with work email</button></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="row between">
+        <h2>Captured elements</h2>
+        <span id="captureCount" class="muted small">0</span>
+      </div>
+      <div id="captures" class="captures">
+        <p class="muted small">Click an element while the spy is running to capture it.</p>
+      </div>
+      <p id="highlightResult" class="muted small"></p>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Locator lab</h2>
+        <div class="filters" title="Filters the all-locators lists in captured cards">
+          <button id="filterAll" class="chipbtn on" data-filter="all">All</button>
+          <button id="filterCss" class="chipbtn" data-filter="css">CSS</button>
+          <button id="filterXpath" class="chipbtn" data-filter="xpath">XPath</button>
+        </div>
+      </div>
+      <div class="verify">
+        <div class="verify-input">
+          <span id="labType" class="type xpath">XPATH</span>
+          <input id="labInput" spellcheck="false" placeholder="Paste or edit a CSS / XPath locator…" />
+          <button id="labVerifyBtn" class="btn small primary">Verify</button>
+        </div>
+        <div id="labMeta" class="verify-meta"></div>
+        <div class="row" style="margin-top:7px;gap:6px">
+          <button id="labCopyBtn" class="mini">Copy</button>
+          <button id="labHighlightBtn" class="mini">Highlight all</button>
+        </div>
+        <div id="labMatches" class="matchlist"></div>
+        <div class="copyas">
+          <span class="why">Copy as:</span>
+          <button id="copyRunner" title="Copy for QA FastTrack runner">QA FastTrack runner</button>
+          <button id="copyPlaywright" title="Copy for Playwright">Playwright</button>
+          <button id="copyCypress" title="Copy for Cypress">Cypress</button>
+          <button id="copyRawXpath" title="Copy raw XPath">Raw XPath</button>
+        </div>
+      </div>
+      <div class="hintbar">
+        <span>Tip: click any locator row in a capture card to load it here and verify before adding to your test.</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Closed shadow roots</h2>
+      <p id="closedHint" class="muted small">Closed roots cannot be read through <code>element.shadowRoot</code>. Enable this once per page to find them (Chrome shows a debugging notice while scanning).</p>
+      <button id="closedBtn" class="btn">Enable closed-shadow capture</button>
+      <p id="closedResult" class="muted small"></p>
+    </section>
+  </div>
+
+  <div id="upgradeModal" class="upgrade-modal" hidden>
+    <div class="upgrade-panel">
+      <div class="row between">
+        <h2>Upgrade to Business</h2>
+        <button id="upgradeClose" class="icon-btn" type="button" aria-label="Close">×</button>
+      </div>
+      <p class="muted small">Unlock shadow DOM, iframes, closed roots and all locators. 14-day free trial on every plan · 30-day money-back guarantee · cancel anytime.</p>
+      <div class="plan-options">
+        <button type="button" class="plan-option" data-plan="monthly"><strong>$4.99</strong><span>/ month</span><em>Cancel anytime</em></button>
+        <button type="button" class="plan-option" data-plan="yearly"><strong>$39</strong><span>/ year</span><em>Best value · save ~35%</em></button>
+        <button type="button" class="plan-option" data-plan="lifetime"><strong>$99</strong><span>one-time</span><em>Launch price · <s>$129</s> regular</em></button>
+      </div>
+      <p id="upgradeMessage" class="muted small"></p>
+    </div>
+  </div>
+
+  <footer class="foot">
+    <a href="https://test.qafasttrack.com/challenge/index.html?utm_source=chrome_spy_lite&utm_medium=extension&utm_campaign=devicehub_challenge" target="_blank" rel="noopener">Try the DeviceHub Challenge ↗</a>
+    <a href="https://qafasttrack.com/?utm_source=chrome_spy_lite&utm_medium=extension" target="_blank" rel="noopener">Explore QA FastTrack ↗</a>
+    <p class="fine">Local-only: captures stay in this browser. No page content is sent anywhere.</p>
+  </footer>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>

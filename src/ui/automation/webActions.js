@@ -2139,13 +2139,13 @@ class WebActions {
             const shadowContextActive = await this.driver.executeScript('return !!window.__qaCurrentShadowRoot;').catch(() => false);
             if (shadowContextActive) {
                 const strategy = this.findStrategy(path);
-                if (['css', 'id', 'name'].includes(strategy)) {
+                if (['css', 'id', 'name', 'xPath'].includes(strategy)) {
                     const parts = path.match(/(.*)(\[\d+\])$/);
                     let index = 0;
                     if (Array.isArray(parts) && parts.length > 2) {
                         index = parseInt(parts[2].replace('[', '').replace(']', ''), 10) || 0;
                     }
-                    const element = await this.driver.executeScript(function (rawPath, currentIndex, visibleOnlyLookup) {
+                    const element = await this.driver.executeScript(function (rawPath, currentIndex, visibleOnlyLookup, strategyHint) {
                         const path = String(rawPath || '').trim();
                         const root = window.__qaCurrentShadowRoot;
                         if (!root) return null;
@@ -2161,6 +2161,9 @@ class WebActions {
                         } else if (/^css=/.test(path)) {
                             strategy = 'css';
                             selector = path.slice(4).trim();
+                        } else if (strategyHint === 'xPath') {
+                            strategy = 'xpath';
+                            selector = path;
                         }
                         let matches = [];
                         try {
@@ -2169,6 +2172,19 @@ class WebActions {
                                 matches = found ? [found] : [];
                             } else if (strategy === 'name') {
                                 matches = Array.from(root.querySelectorAll(`[name="${CSS.escape(selector)}"]`));
+                            } else if (strategy === 'xpath') {
+                                const doc = root.ownerDocument || document;
+                                // Chrome rejects a ShadowRoot as an XPath context node; an element
+                                // inside the root scopes absolute paths to that shadow tree.
+                                const contextNode = root.firstElementChild;
+                                matches = [];
+                                if (contextNode) {
+                                    const result = doc.evaluate(selector, contextNode, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+                                    for (let i = 0; i < result.snapshotLength; i += 1) {
+                                        const node = result.snapshotItem(i);
+                                        if (node && node.nodeType === Node.ELEMENT_NODE) matches.push(node);
+                                    }
+                                }
                             } else {
                                 matches = Array.from(root.querySelectorAll(selector));
                             }
@@ -2188,7 +2204,7 @@ class WebActions {
                             });
                         }
                         return matches[currentIndex] || matches[0] || null;
-                    }, path, index, this.visibleOnlyLookup === true);
+                    }, path, index, this.visibleOnlyLookup === true, strategy);
                     if (!element) {
                         throw new Error(this.visibleOnlyLookup ? 'No visible element found' : 'Element not found');
                     }
@@ -2242,8 +2258,8 @@ class WebActions {
             const shadowContextActive = await this.driver.executeScript('return !!window.__qaCurrentShadowRoot;').catch(() => false);
             if (shadowContextActive) {
                 const strategy = this.findStrategy(locator);
-                if (['css', 'id', 'name'].includes(strategy)) {
-                    return await this.driver.executeScript(function (rawPath) {
+                if (['css', 'id', 'name', 'xPath'].includes(strategy)) {
+                    return await this.driver.executeScript(function (rawPath, strategyHint) {
                         const path = String(rawPath || '').trim();
                         const root = window.__qaCurrentShadowRoot;
                         if (!root) return 0;
@@ -2259,6 +2275,9 @@ class WebActions {
                         } else if (/^css=/.test(path)) {
                             strategy = 'css';
                             selector = path.slice(4).trim();
+                        } else if (strategyHint === 'xPath') {
+                            strategy = 'xpath';
+                            selector = path;
                         }
 
                         let matches = [];
@@ -2268,6 +2287,19 @@ class WebActions {
                                 matches = found ? [found] : [];
                             } else if (strategy === 'name') {
                                 matches = Array.from(root.querySelectorAll(`[name="${CSS.escape(selector)}"]`));
+                            } else if (strategy === 'xpath') {
+                                const doc = root.ownerDocument || document;
+                                // Chrome rejects a ShadowRoot as an XPath context node; an element
+                                // inside the root scopes absolute paths to that shadow tree.
+                                const contextNode = root.firstElementChild;
+                                matches = [];
+                                if (contextNode) {
+                                    const result = doc.evaluate(selector, contextNode, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+                                    for (let i = 0; i < result.snapshotLength; i += 1) {
+                                        const node = result.snapshotItem(i);
+                                        if (node && node.nodeType === Node.ELEMENT_NODE) matches.push(node);
+                                    }
+                                }
                             } else {
                                 matches = Array.from(root.querySelectorAll(selector));
                             }
@@ -2285,7 +2317,7 @@ class WebActions {
                                 && rect.width > 0
                                 && rect.height > 0;
                         }).length;
-                    }, locator);
+                    }, locator, strategy);
                 }
             }
 
@@ -4738,6 +4770,14 @@ class WebActions {
             const bestQueue = snapshot?.queue || { depth: -1, paths: [], locator: '', tip: '' };
             const bestHover = snapshot?.hover || { depth: -1, paths: [], locator: '', tip: '' };
             const bestSelected = snapshot?.selected || { depth: -1, paths: [], locator: '', tip: '' };
+            // Cross-origin frame state cannot be read from the top window, but the frame spy relays
+            // its live hover payload through the message bridge, so prefer it when it is deeper.
+            const bridgedLive = topLevelSpyState?.live || null;
+            const hoverSource = bridgedLive
+                && bridgedLive.locator
+                && Number(bridgedLive.depth ?? -1) > Number(bestHover.depth ?? -1)
+                ? bridgedLive
+                : bestHover;
             if (bestQueue.locator) {
                 const captureAgeMs = Number.isFinite(Number(bestQueue.capturedAt))
                     ? Math.max(0, Date.now() - Number(bestQueue.capturedAt))
@@ -4755,20 +4795,20 @@ class WebActions {
                     captureAgeMs,
                 };
             }
-            if (bestHover.locator) {
-                const captureAgeMs = Number.isFinite(Number(bestHover.capturedAt))
-                    ? Math.max(0, Date.now() - Number(bestHover.capturedAt))
+            if (hoverSource.locator) {
+                const captureAgeMs = Number.isFinite(Number(hoverSource.capturedAt))
+                    ? Math.max(0, Date.now() - Number(hoverSource.capturedAt))
                     : null;
                 return {
-                    paths: bestHover.paths,
-                    locator: bestHover.locator,
-                    value: bestHover.value || '',
-                    locatorKind: bestHover.locatorKind || '',
-                    iframeChain: Array.isArray(bestHover.iframeChain) ? bestHover.iframeChain : [],
-                    shadowChain: Array.isArray(bestHover.shadowChain) ? bestHover.shadowChain : [],
-                    tip: bestHover.tip,
+                    paths: Array.isArray(hoverSource.paths) ? hoverSource.paths : [],
+                    locator: hoverSource.locator,
+                    value: hoverSource.value || '',
+                    locatorKind: hoverSource.locatorKind || '',
+                    iframeChain: Array.isArray(hoverSource.iframeChain) ? hoverSource.iframeChain : [],
+                    shadowChain: Array.isArray(hoverSource.shadowChain) ? hoverSource.shadowChain : [],
+                    tip: hoverSource.tip || '',
                     source: 'hover',
-                    capturedAt: bestHover.capturedAt || null,
+                    capturedAt: hoverSource.capturedAt || null,
                     captureAgeMs,
                 };
             }
