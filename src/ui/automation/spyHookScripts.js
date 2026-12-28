@@ -23,7 +23,37 @@
                 const overlayId = 'qa-selectorhub-overlay';
                 const tipId = 'qa-selectorhub-tip';
 
+                let clickBlocker = null;
+                const removeClickBlocker = () => {
+                    if (!clickBlocker) return;
+                    clearTimeout(clickBlocker.timer);
+                    clickBlocker.types.forEach(type => {
+                        try { window.removeEventListener(type, clickBlocker.handler, true); } catch (_) {}
+                    });
+                    clickBlocker = null;
+                };
+                // A canceled pointerdown still lets Chrome dispatch click for links/buttons in
+                // several cases; swallow the pending click so spying never triggers page actions.
+                const blockNextClick = () => {
+                    removeClickBlocker();
+                    const types = ['pointerup', 'mouseup', 'mousedown', 'click', 'auxclick', 'dblclick'];
+                    const handler = event => {
+                        if (!event) return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        event.stopImmediatePropagation();
+                        if (event.type === 'click' || event.type === 'auxclick' || event.type === 'dblclick') {
+                            setTimeout(removeClickBlocker, 0);
+                        }
+                    };
+                    types.forEach(type => {
+                        try { window.addEventListener(type, handler, true); } catch (_) {}
+                    });
+                    clickBlocker = { handler, types, timer: setTimeout(removeClickBlocker, 600) };
+                };
+
                 const cleanup = () => {
+                    removeClickBlocker();
                     state.active = false;
                     const listenerRoots = Array.isArray(state.listenerRoots) && state.listenerRoots.length
                         ? state.listenerRoots
@@ -493,6 +523,66 @@
                     return parts.join(' > ');
                 };
 
+                // Attribute-based shadow selector only (no structural fallback).
+                const buildSemanticCss = element => {
+                    if (!element || element.nodeType !== Node.ELEMENT_NODE) return '';
+                    const rootNode = element.getRootNode?.();
+                    const scope = rootNode && rootNode.querySelectorAll ? rootNode : document;
+                    const isUnique = selector => {
+                        try {
+                            const matches = Array.from(scope.querySelectorAll(selector));
+                            return matches.length === 1 && matches[0] === element;
+                        } catch (_) {
+                            return false;
+                        }
+                    };
+                    const escapeAttr = value => String(value ?? '').replace(/["\\]/g, '\\$&');
+                    const isVolatileId = id => {
+                        const text = String(id || '').trim();
+                        if (!text) return true;
+                        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text)) return true;
+                        if (/^[0-9a-f]{10,}$/i.test(text)) return true;
+                        return /^\d{6,}$/.test(text);
+                    };
+                    const tag = String(element.tagName || '').toLowerCase();
+                    if (!tag) return '';
+                    for (const attr of ['data-test-id', 'data-testid', 'slot', 'aria-label', 'name', 'placeholder', 'title', 'role']) {
+                        const value = String(element.getAttribute?.(attr) || '').trim();
+                        if (!value) continue;
+                        const candidate = `${tag}[${attr}="${escapeAttr(value)}"]`;
+                        if (isUnique(candidate)) return candidate;
+                    }
+                    const id = String(element.id || '').trim();
+                    if (id && !isVolatileId(id)) {
+                        const candidate = `#${cssEscape(id)}`;
+                        if (isUnique(candidate)) return candidate;
+                    }
+                    return '';
+                };
+
+                // Shadow roots scope XPath: evaluating against the shadow root keeps readable
+                // text locators like //arc-text[normalize-space(.)='Click me'].
+                const buildShadowTextXpath = element => {
+                    if (!element || element.nodeType !== Node.ELEMENT_NODE) return '';
+                    const rootNode = element.getRootNode?.();
+                    if (!rootNode || rootNode.toString?.() !== '[object ShadowRoot]') return '';
+                    if (element.children && element.children.length > 0) return '';
+                    const text = String(element.innerText || element.textContent || '').trim().replace(/\s+/g, ' ');
+                    if (!text || text.length > 80) return '';
+                    if (/^[\d\s.,:;%$€£+\-()/]+$/.test(text)) return '';
+                    const tag = String(element.tagName || '').toLowerCase();
+                    if (!tag) return '';
+                    const xpath = `//${tag}[normalize-space(.)=${quoteXpath(text)}]`;
+                    try {
+                        const doc = rootNode.ownerDocument || document;
+                        const result = doc.evaluate(`count(${xpath})`, element, null, XPathResult.NUMBER_TYPE, null);
+                        if (Number(result?.numberValue || 0) !== 1) return '';
+                    } catch (_) {
+                        return '';
+                    }
+                    return xpath;
+                };
+
                 const buildSelectorDescriptor = element => {
                     const xpathTag = '*';
                     const id = String(element.id || '').trim();
@@ -721,8 +811,12 @@
                 const buildLocators = element => {
                     const rootNode = element?.getRootNode?.();
                     if (rootNode && rootNode.toString?.() === '[object ShadowRoot]') {
+                        const semanticCss = buildSemanticCss(element);
+                        if (semanticCss) return [`css=${semanticCss}`];
+                        const textXpath = buildShadowTextXpath(element);
+                        if (textXpath) return [textXpath];
                         const css = buildUniqueCss(element);
-                        // findElement resolves shadow targets only for css=/id=/name= locators.
+                        // findElement resolves shadow targets only for css=/id=/name=/xpath locators.
                         return css ? [`css=${css}`] : [];
                     }
                     const tag = String(element?.tagName || '').toLowerCase();
@@ -828,7 +922,9 @@
                     if (!value && isFrameTag) {
                         value = formatFrameSegment(buildSelectorDescriptor(element));
                     }
-                    const locatorKind = shadowChain.length > 0 ? 'css' : 'xpath';
+                    const locatorKind = shadowChain.length > 0
+                        ? (/^css=/.test(paths[0] || '') ? 'css' : 'xpath')
+                        : 'xpath';
                     const payload = {
                         locator: paths[0] || '',
                         paths,
@@ -886,15 +982,22 @@
                     if (!state.active) return;
                     const element = resolveHoveredElement(event);
                     if (!element) return;
-                    if (!state.canCaptureClick) return;
-                    const liveHover = state.hover;
-                    if (!liveHover?.locator) return;
-                    if (Number(liveHover.runId || 0) !== Number(currentRunId || 0)) return;
-                    if (!state.lastTarget || element !== state.lastTarget) return;
-                    if ((Date.now() - Number(state.canCaptureClickAt || 0)) < 60) return;
+                    // Closed shadow roots retarget the event at the host for outside listeners; let
+                    // the listener on the closed root capture the inner element instead.
+                    const pathTarget = event?.composedPath?.()?.[0];
+                    if (
+                        pathTarget
+                        && state.lastTarget
+                        && pathTarget !== state.lastTarget
+                        && state.lastTarget.isConnected
+                        && state.lastTarget.getRootNode?.()?.host === pathTarget
+                    ) {
+                        return;
+                    }
                     event.preventDefault();
                     event.stopPropagation();
                     event.stopImmediatePropagation();
+                    blockNextClick();
                     state.lastTarget = element;
                     state.canCaptureClick = false;
                     state.canCaptureClickAt = 0;
@@ -1427,6 +1530,66 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                     return parts.join(' > ');
                 };
 
+                // Attribute-based shadow selector only (no structural fallback).
+                const buildSemanticCss = element => {
+                    if (!element || element.nodeType !== Node.ELEMENT_NODE) return '';
+                    const rootNode = element.getRootNode?.();
+                    const scope = rootNode && rootNode.querySelectorAll ? rootNode : document;
+                    const isUnique = selector => {
+                        try {
+                            const matches = Array.from(scope.querySelectorAll(selector));
+                            return matches.length === 1 && matches[0] === element;
+                        } catch (_) {
+                            return false;
+                        }
+                    };
+                    const escapeAttr = value => String(value ?? '').replace(/["\\]/g, '\\$&');
+                    const isVolatileId = id => {
+                        const text = String(id || '').trim();
+                        if (!text) return true;
+                        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text)) return true;
+                        if (/^[0-9a-f]{10,}$/i.test(text)) return true;
+                        return /^\d{6,}$/.test(text);
+                    };
+                    const tag = String(element.tagName || '').toLowerCase();
+                    if (!tag) return '';
+                    for (const attr of ['data-test-id', 'data-testid', 'slot', 'aria-label', 'name', 'placeholder', 'title', 'role']) {
+                        const value = String(element.getAttribute?.(attr) || '').trim();
+                        if (!value) continue;
+                        const candidate = `${tag}[${attr}="${escapeAttr(value)}"]`;
+                        if (isUnique(candidate)) return candidate;
+                    }
+                    const id = String(element.id || '').trim();
+                    if (id && !isVolatileId(id)) {
+                        const candidate = `#${cssEscape(id)}`;
+                        if (isUnique(candidate)) return candidate;
+                    }
+                    return '';
+                };
+
+                // Shadow roots scope XPath: evaluating against the shadow root keeps readable
+                // text locators like //arc-text[normalize-space(.)='Click me'].
+                const buildShadowTextXpath = element => {
+                    if (!element || element.nodeType !== Node.ELEMENT_NODE) return '';
+                    const rootNode = element.getRootNode?.();
+                    if (!rootNode || rootNode.toString?.() !== '[object ShadowRoot]') return '';
+                    if (element.children && element.children.length > 0) return '';
+                    const text = String(element.innerText || element.textContent || '').trim().replace(/\s+/g, ' ');
+                    if (!text || text.length > 80) return '';
+                    if (/^[\d\s.,:;%$€£+\-()/]+$/.test(text)) return '';
+                    const tag = String(element.tagName || '').toLowerCase();
+                    if (!tag) return '';
+                    const xpath = `//${tag}[normalize-space(.)=${quoteXpath(text)}]`;
+                    try {
+                        const doc = rootNode.ownerDocument || document;
+                        const result = doc.evaluate(`count(${xpath})`, element, null, XPathResult.NUMBER_TYPE, null);
+                        if (Number(result?.numberValue || 0) !== 1) return '';
+                    } catch (_) {
+                        return '';
+                    }
+                    return xpath;
+                };
+
                 const evaluateXpathCount = xpath => {
                     try {
                         const result = document.evaluate(
@@ -1593,7 +1756,7 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                     return chain.map(item => item.selector).join(' >> ');
                 };
 
-                const buildSelectors = (element, css, xpath) => {
+                const buildSelectors = (element, css, xpath, preferXpath = false) => {
                     const selectors = [];
                     const rootNode = element?.getRootNode?.();
                     const inShadowRoot = !!rootNode && rootNode.toString?.() === '[object ShadowRoot]';
@@ -1603,8 +1766,14 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                     };
                     // Shadow targets need the css= prefix so findElement resolves them inside
                     // window.__qaCurrentShadowRoot.
-                    push('Rel cssSelector', inShadowRoot && css ? `css=${css}` : css, 'css');
-                    push('Rel XPath', xpath, 'xpath');
+                    const cssSelector = inShadowRoot && css ? `css=${css}` : css;
+                    if (preferXpath) {
+                        push('Rel XPath', xpath, 'xpath');
+                        push('Rel cssSelector', cssSelector, 'css');
+                    } else {
+                        push('Rel cssSelector', cssSelector, 'css');
+                        push('Rel XPath', xpath, 'xpath');
+                    }
                     push('index XPath', buildIndexedXpath(element), 'xpath');
                     const tag = String(element?.tagName || '').toLowerCase() || '*';
                     ['id', 'data-testid', 'name', 'aria-label', 'placeholder', 'title'].forEach(attr => {
@@ -1662,13 +1831,15 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                 const buildPayload = element => {
                     const rootNode = element?.getRootNode?.();
                     const inShadowRoot = !!rootNode && rootNode.toString?.() === '[object ShadowRoot]';
-                    const css = inShadowRoot ? buildUniqueCss(element) : buildCss(element);
-                    const xpath = buildXpath(element);
+                    const semanticCss = inShadowRoot ? buildSemanticCss(element) : '';
+                    const shadowTextXpath = inShadowRoot ? buildShadowTextXpath(element) : '';
+                    const css = inShadowRoot ? (semanticCss || buildUniqueCss(element)) : buildCss(element);
+                    const xpath = inShadowRoot ? shadowTextXpath : buildXpath(element);
                     const traversal = buildTraversal(element);
                     const iframeChain = buildIframeChain();
                     const shadowChain = buildShadowChain(element);
                     const shadowPath = buildShadowPath(element);
-                    const selectors = buildSelectors(element, css, xpath);
+                    const selectors = buildSelectors(element, css, xpath, inShadowRoot && !semanticCss && !!shadowTextXpath);
                     const notes = [];
                     if (currentDepth > 0) notes.push('iframe traversal required');
                     if (!xpath) notes.push('xpath omitted for shadow DOM content');
