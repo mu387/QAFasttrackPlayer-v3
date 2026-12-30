@@ -12,12 +12,25 @@
       <h1>QA FastTrack Advanced Spy <span class="pill">Lite</span></h1>
       <p class="sub">Advanced spy support for Salesforce, ServiceNow and any website</p>
     </div>
-    <button id="settingsBtn" class="icon-btn" title="Account" aria-label="Account">i</button>
+    <div class="head-actions">
+      <div id="workspaceSwitch" class="workspace-switch" hidden>
+        <button id="spyWorkspaceBtn" type="button" class="ws-btn active">Spy</button>
+        <button id="recorderWorkspaceBtn" type="button" class="ws-btn">Recorder</button>
+      </div>
+      <button id="settingsBtn" class="icon-btn" title="Account" aria-label="Account">i</button>
+    </div>
   </header>
 
   <section id="signup" class="card lead" hidden>
     <div id="signupEmailView">
-      <h2>Create your free account</h2>
+      <div class="qa-entry">
+        <div>
+          <strong>Already have a QA FastTrack client account?</strong>
+          <p class="muted small">Sign in with your QA FastTrack email and password for full Lite + the Interaction Recorder. Don’t create a Spy Lite account.</p>
+        </div>
+        <button id="qaLoginLink" type="button" class="btn small primary">QA FastTrack sign in</button>
+      </div>
+      <h2>Create your account</h2>
       <p>Enter your email and set a password. Both free (<strong>Basic</strong>) and paid (<strong>Business</strong>) accounts verify email with a 6-digit code. Business email unlocks shadow DOM &amp; frame capture.</p>
       <label class="field">Email
         <input id="signupEmail" type="email" placeholder="you@company.com" autocomplete="email" />
@@ -25,11 +38,13 @@
       <label class="field">Password
         <input id="signupPassword" type="password" placeholder="At least 8 characters" autocomplete="new-password" minlength="8" />
       </label>
-      <div class="row"><button id="signupContinue" class="btn primary">Continue — free</button></div>
+      <div class="row"><button id="signupContinue" class="btn primary">Continue</button></div>
       <p id="signupError" class="error" hidden></p>
       <p class="fine">We’ll email a 6-digit verification code to both personal and business emails. No spam; unsubscribe any time.</p>
       <p class="fine"><strong>Free Basic forever.</strong> Business includes a <strong>14-day free trial</strong> — then $4.99/mo, $39/yr, or $99 lifetime (reg. $129). 30-day money-back guarantee; cancel anytime.</p>
-      <div class="actionsline"><button id="signInLink" class="linkbtn">Already have an account? Sign in</button></div>
+      <div class="actionsline">
+        <button id="signInLink" class="linkbtn">Already have a Spy Lite account? Sign in</button>
+      </div>
     </div>
 
     <div id="signupVerifyView" hidden>
@@ -43,6 +58,7 @@
       <div class="actionsline">
         <button id="resendBtn" class="linkbtn">Resend code</button>
         <button id="changeEmailBtn" class="linkbtn">Change email</button>
+        <button id="qaFromVerifyLink" class="linkbtn">Using a QA FastTrack account? Sign in with QA FastTrack</button>
       </div>
       <p id="verifyError" class="error" hidden></p>
     </div>
@@ -69,8 +85,37 @@
         <input id="signInPassword" type="password" placeholder="Your password" autocomplete="current-password" />
       </label>
       <div class="row"><button id="signInBtn" class="btn primary">Sign in</button></div>
-      <div class="actionsline"><button id="signUpBackBtn" class="linkbtn">Create a new account</button></div>
+      <div class="actionsline">
+        <button id="signUpBackBtn" class="linkbtn">Create a new account</button>
+        <button id="qaFromSignInLink" class="linkbtn">Sign in with QA FastTrack account</button>
+      </div>
       <p id="signInError" class="error" hidden></p>
+    </div>
+
+    <div id="signupQaFastTrackView" hidden>
+      <h2>Sign in with QA FastTrack</h2>
+      <p>Use your QA FastTrack client account. QA FastTrack client users get full Spy Lite features plus QA FastTrack integration.</p>
+      <p id="qaSignInHint" class="muted small" hidden></p>
+      <label class="field">QA FastTrack email
+        <input id="qaSignInEmail" type="email" placeholder="you@company.com" autocomplete="username" />
+      </label>
+      <label class="field">Password
+        <input id="qaSignInPassword" type="password" placeholder="Your QA FastTrack password" autocomplete="current-password" />
+      </label>
+      <div class="row"><button id="qaSignInBtn" class="btn primary">Sign in with QA FastTrack</button></div>
+      <div class="actionsline"><button id="qaBackToSpyLiteBtn" class="linkbtn">Back to Spy Lite sign in</button></div>
+      <p id="qaSignInError" class="error" hidden></p>
+    </div>
+
+    <div id="signupAccountView" hidden>
+      <h2>Account</h2>
+      <p id="accountPanelStatus" class="muted small"></p>
+      <div class="row">
+        <button id="accountManageBtn" class="btn small primary">Manage plan</button>
+        <button id="accountRefreshBtn" class="btn small">Refresh license</button>
+        <button id="accountSignOutBtn" class="btn small ghost">Sign out</button>
+      </div>
+      <div class="actionsline"><button id="accountCloseBtn" class="linkbtn">Close</button></div>
     </div>
   </section>
 
@@ -86,6 +131,17 @@
         <span id="planBadge" class="badge"></span>
         <span id="accountEmail" class="muted small"></span>
       </div>
+      <div id="trialRow" class="trial-row" hidden>
+        <span id="trialBadge" class="trial-badge"></span>
+        <button id="trialUpgradeBtn" type="button" class="linkbtn" hidden>Choose a plan</button>
+      </div>
+      <div id="trialExpired" class="warn" hidden>
+        <div id="trialExpiredText"></div>
+        <div class="row" style="margin-top:6px">
+          <button id="trialExpiredPlansBtn" type="button" class="btn small primary">Choose a plan</button>
+          <button id="trialExpiredBasicBtn" type="button" class="btn small">Use free Basic (personal email)</button>
+        </div>
+      </div>
       <div class="row">
         <button id="startBtn" class="btn primary">Start Spy</button>
         <button id="stopBtn" class="btn" disabled>Stop</button>
@@ -94,99 +150,478 @@
       <p id="errorText" class="error" hidden></p>
     </section>
 
-    <section class="card" id="plansCard">
-      <div class="row between">
-        <h2>Business plans</h2>
-        <span class="tag">14-day free trial</span>
-      </div>
-      <p id="planStatus" class="muted small">Upgrade to Business for shadow DOM, frames, closed roots and all locators.</p>
-      <div class="plan-options">
-        <button type="button" class="plan-option" data-plan="monthly"><strong>$4.99</strong><span>/ month</span><em>Cancel anytime</em></button>
-        <button type="button" class="plan-option" data-plan="yearly"><strong>$39</strong><span>/ year</span><em>Best value · save ~35%</em></button>
-        <button type="button" class="plan-option" data-plan="lifetime"><strong>$99</strong><span>one-time</span><em>Launch price · <s>$129</s> regular</em></button>
-      </div>
-      <p class="fine">14-day free trial on every plan · 30-day money-back guarantee · cancel anytime.</p>
-      <div class="row" style="margin-top:6px">
-        <button id="manageBillingBtn" class="btn small" hidden>Manage billing</button>
-        <button id="refreshLicenseBtn" class="btn small ghost">Refresh license</button>
-      </div>
-      <p id="planMessage" class="muted small"></p>
-    </section>
-
-    <section class="card">
-      <div class="row between">
-        <h2>Live hover</h2>
-        <span id="liveTip" class="tag"></span>
-      </div>
-      <div id="liveBody">
-        <div class="live-line">
-          <span class="live-label">Locator</span>
-          <button id="copyLiveLocator" type="button" class="copy-icon-btn" title="Copy locator" aria-label="Copy locator" disabled><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
-          <code id="liveLocator">—</code>
+    <section class="card collapsible" id="plansCard" data-section="plans">
+      <div class="collapse-head" data-collapse-head="plans">
+        <div class="collapse-title">
+          <h2>Business plans</h2>
+          <span class="tag">14-day free trial</span>
         </div>
-        <div id="livePathRow" class="live-line" hidden>
-          <span id="livePathLabel" class="live-label" title="Frame/shadow traversal steps (switchToIframe / switchToDom) — only needed when the element is inside an iframe or shadow root">Path</span>
-          <button id="copyLivePath" type="button" class="copy-icon-btn" title="Copy traversal path" aria-label="Copy traversal path" disabled><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
-          <code id="livePath">—</code>
+        <div class="collapse-right">
+          <span id="planSummary" class="collapse-summary"></span>
+          <button id="togglePlans" type="button" class="collapse-btn" aria-expanded="false" aria-controls="plansBody" title="Expand Business plans"><span class="chev">▾</span></button>
         </div>
       </div>
-      <div id="liveLocked" hidden>
-        <p id="liveLockedText" class="locked">This element is inside shadow DOM or a frame. Shadow DOM &amp; frame capture needs a business email.</p>
-        <div class="lockrow"><button id="unlockBtn" class="btn small primary">Unlock with work email</button></div>
+      <div id="plansBody" class="card-body" hidden>
+        <p id="planStatus" class="muted small">Upgrade to Business for shadow DOM, frames, closed roots and all locators.</p>
+        <div class="plan-options">
+          <button type="button" class="plan-option" data-plan="monthly"><strong>$4.99</strong><span>/ month</span><em>Cancel anytime</em></button>
+          <button type="button" class="plan-option" data-plan="yearly"><strong>$39</strong><span>/ year</span><em>Best value · save ~35%</em></button>
+          <button type="button" class="plan-option" data-plan="lifetime"><strong>$99</strong><span>one-time</span><em>Launch price · <s>$129</s> regular</em></button>
+        </div>
+        <p class="fine">14-day free trial on every plan · 30-day money-back guarantee · cancel anytime.</p>
+        <div class="row" style="margin-top:6px">
+          <button id="manageBillingBtn" class="btn small" hidden>Manage billing</button>
+          <button id="refreshLicenseBtn" class="btn small ghost">Refresh license</button>
+        </div>
+        <p id="planMessage" class="muted small"></p>
       </div>
     </section>
 
-    <section class="card">
-      <div class="row between">
-        <h2>Captured elements</h2>
-        <span id="captureCount" class="muted small">0</span>
+    <section class="card collapsible" id="recorderCard" data-section="recorder">
+      <div class="collapse-head" data-collapse-head="recorder">
+        <div class="collapse-title">
+          <h2>Screen recorder</h2>
+          <span class="tag">Local download</span>
+        </div>
+        <div class="collapse-right">
+          <span id="recSummary" class="collapse-summary">Idle</span>
+          <button id="toggleRecorder" type="button" class="collapse-btn" aria-expanded="false" aria-controls="recorderBody" title="Expand Screen recorder"><span class="chev">▾</span></button>
+        </div>
       </div>
-      <div id="captures" class="captures">
-        <p class="muted small">Click an element while the spy is running to capture it.</p>
+      <div id="recorderBody" class="card-body" hidden>
+        <p class="muted small">Record this tab or a screen/window with optional voice narration and pointer effects. The file saves directly to your computer.</p>
+        <div class="rec-grid">
+          <label class="field">Source
+            <select id="recSource">
+              <option value="tab">Current browser tab</option>
+              <option value="screen">Screen / window picker</option>
+            </select>
+          </label>
+          <label class="field">File type
+            <select id="recFormat"></select>
+          </label>
+          <label class="field">Resolution
+            <select id="recResolution">
+              <option value="source">Source resolution</option>
+              <option value="720">720p HD</option>
+              <option value="1080">1080p Full HD</option>
+            </select>
+          </label>
+          <label class="field">Frame rate
+            <select id="recFps">
+              <option value="30">30 fps</option>
+              <option value="60">60 fps</option>
+            </select>
+          </label>
+          <label class="field">Quality
+            <select id="recQuality">
+              <option value="low">Low · 1.5 Mbps</option>
+              <option value="medium" selected>Medium · 4 Mbps</option>
+              <option value="high">High · 8 Mbps</option>
+            </select>
+          </label>
+          <label class="field">Pointer effect
+            <select id="recPointer">
+              <option value="ring" selected>Ring highlight</option>
+              <option value="dot">Dot highlight</option>
+              <option value="spotlight">Spotlight</option>
+              <option value="none">No pointer effect</option>
+            </select>
+          </label>
+        </div>
+        <label class="check"><input id="recRipple" type="checkbox" checked /> Click ripple</label>
+        <label class="check"><input id="recMic" type="checkbox" checked /> Microphone narration</label>
+        <label class="check"><input id="recSystemAudio" type="checkbox" /> Include tab/system audio (if available)</label>
+        <label class="field">File name
+          <input id="recFileName" type="text" value="qafasttrack-recording" spellcheck="false" />
+        </label>
+        <div class="row">
+          <button id="recStartBtn" class="btn small primary">● Start recording</button>
+          <button id="recPauseBtn" class="btn small" hidden>⏸ Pause</button>
+          <button id="recStopBtn" class="btn small" hidden>■ Stop &amp; save</button>
+        </div>
+        <div class="rec-status-row">
+          <span id="recDot" class="rec-dot"></span>
+          <span id="recStatus" class="muted small">Idle</span>
+          <span class="spacer"></span>
+          <span id="recTimer" class="rec-timer">00:00</span>
+        </div>
+        <p id="recMessage" class="muted small"></p>
+        <p class="fine">Recording is local. Pointer effects are drawn on the current tab and captured in the video. Microphone audio is never uploaded.</p>
       </div>
-      <p id="highlightResult" class="muted small"></p>
     </section>
 
-    <section class="card">
-      <div class="section-head">
-        <h2>Locator lab</h2>
-        <div class="filters" title="Filters the all-locators lists in captured cards">
-          <button id="filterAll" class="chipbtn on" data-filter="all">All</button>
-          <button id="filterCss" class="chipbtn" data-filter="css">CSS</button>
-          <button id="filterXpath" class="chipbtn" data-filter="xpath">XPath</button>
+    <section class="card collapsible" id="liveCard" data-section="live">
+      <div class="collapse-head" data-collapse-head="live">
+        <div class="collapse-title">
+          <h2>Live hover</h2>
+          <span id="liveTip" class="tag"></span>
+        </div>
+        <div class="collapse-right">
+          <span id="liveSummary" class="collapse-summary">Hover an element</span>
+          <button id="toggleLive" type="button" class="collapse-btn" aria-expanded="true" aria-controls="liveCardBody" title="Collapse Live hover"><span class="chev">▾</span></button>
         </div>
       </div>
-      <div class="verify">
-        <div class="verify-input">
-          <span id="labType" class="type xpath">XPATH</span>
-          <input id="labInput" spellcheck="false" placeholder="Paste or edit a CSS / XPath locator…" />
-          <button id="labVerifyBtn" class="btn small primary">Verify</button>
+      <div id="liveCardBody" class="card-body">
+        <div id="liveBody">
+          <div class="live-line">
+            <span class="live-label">Locator</span>
+            <button id="copyLiveLocator" type="button" class="copy-icon-btn" title="Copy locator" aria-label="Copy locator" disabled><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
+            <code id="liveLocator">—</code>
+          </div>
+          <div id="livePathRow" class="live-line" hidden>
+            <span id="livePathLabel" class="live-label" title="Frame/shadow traversal steps (switchToIframe / switchToDom) — only needed when the element is inside an iframe or shadow root">Path</span>
+            <button id="copyLivePath" type="button" class="copy-icon-btn" title="Copy traversal path" aria-label="Copy traversal path" disabled><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
+            <code id="livePath">—</code>
+          </div>
         </div>
-        <div id="labMeta" class="verify-meta"></div>
-        <div class="row" style="margin-top:7px;gap:6px">
-          <button id="labCopyBtn" class="mini">Copy</button>
-          <button id="labHighlightBtn" class="mini">Highlight all</button>
+        <div id="liveLocked" hidden>
+          <p id="liveLockedText" class="locked">This element is inside shadow DOM or a frame. Shadow DOM &amp; frame capture needs a business email.</p>
+          <div class="lockrow"><button id="unlockBtn" class="btn small primary">Unlock with work email</button></div>
         </div>
-        <div id="labMatches" class="matchlist"></div>
-        <div class="copyas">
-          <span class="why">Copy as:</span>
-          <button id="copyRunner" title="Copy for QA FastTrack runner">QA FastTrack runner</button>
-          <button id="copyPlaywright" title="Copy for Playwright">Playwright</button>
-          <button id="copyCypress" title="Copy for Cypress">Cypress</button>
-          <button id="copyRawXpath" title="Copy raw XPath">Raw XPath</button>
-        </div>
-      </div>
-      <div class="hintbar">
-        <span>Tip: click any locator row in a capture card to load it here and verify before adding to your test.</span>
       </div>
     </section>
 
-    <section class="card">
-      <h2>Closed shadow roots</h2>
-      <p id="closedHint" class="muted small">Closed roots cannot be read through <code>element.shadowRoot</code>. Enable this once per page to find them (Chrome shows a debugging notice while scanning).</p>
-      <button id="closedBtn" class="btn">Enable closed-shadow capture</button>
-      <p id="closedResult" class="muted small"></p>
+    <section class="card collapsible" id="capturesCard" data-section="captures">
+      <div class="collapse-head" data-collapse-head="captures">
+        <div class="collapse-title">
+          <h2>Captured elements</h2>
+        </div>
+        <div class="collapse-right">
+          <span id="captureCount" class="collapse-summary">None yet</span>
+          <button id="toggleCaptures" type="button" class="collapse-btn" aria-expanded="true" aria-controls="capturesBody" title="Collapse Captured elements"><span class="chev">▾</span></button>
+        </div>
+      </div>
+      <div id="capturesBody" class="card-body">
+        <div id="captures" class="captures">
+          <p class="muted small">Click an element while the spy is running to capture it.</p>
+        </div>
+        <p id="highlightResult" class="muted small"></p>
+      </div>
     </section>
+
+    <section class="card collapsible" id="labCard" data-section="lab">
+      <div class="collapse-head" data-collapse-head="lab">
+        <div class="collapse-title">
+          <h2>Locator lab</h2>
+          <span id="labSummary" class="collapse-summary">Verify · copy · try</span>
+        </div>
+        <div class="collapse-right">
+          <div class="filters" title="Filters the all-locators lists in captured cards">
+            <button id="filterAll" class="chipbtn on" data-filter="all">All</button>
+            <button id="filterCss" class="chipbtn" data-filter="css">CSS</button>
+            <button id="filterXpath" class="chipbtn" data-filter="xpath">XPath</button>
+          </div>
+          <button id="toggleLab" type="button" class="collapse-btn" aria-expanded="false" aria-controls="labBody" title="Expand Locator lab"><span class="chev">▾</span></button>
+        </div>
+      </div>
+      <div id="labBody" class="card-body" hidden>
+        <div class="verify">
+          <div class="verify-input">
+            <span id="labType" class="type xpath">XPATH</span>
+            <input id="labInput" spellcheck="false" placeholder="Paste or edit a CSS / XPath locator…" />
+            <button id="labVerifyBtn" class="btn small primary">Verify</button>
+          </div>
+          <div id="labMeta" class="verify-meta"></div>
+          <div class="row" style="margin-top:7px;gap:6px">
+            <button id="labCopyBtn" class="mini">Copy</button>
+            <button id="labHighlightBtn" class="mini">Highlight all</button>
+          </div>
+          <div id="labMatches" class="matchlist"></div>
+          <div class="copyas">
+            <span class="why">Copy as:</span>
+            <button id="copyRunner" title="Copy for QA FastTrack runner">QA FastTrack runner</button>
+            <button id="copyPlaywright" title="Playwright with frame/shadow context (TypeScript)">Playwright TS</button>
+            <button id="copyPlaywrightJs" title="Playwright with frame/shadow context (JavaScript)">Playwright JS</button>
+            <button id="copySelenium" title="Selenium with frame/shadow context (Python)">Selenium</button>
+            <button id="copyCypress" title="Cypress with context comments">Cypress</button>
+            <button id="copyRawXpath" title="Copy raw XPath">Raw XPath</button>
+            <button id="copyBundle" title="Copy primary locator + ranked alternatives + context as JSON">Bundle</button>
+          </div>
+          <div class="try-lab">
+            <button id="labTryToggle" type="button" class="mini">▶ Try locator</button>
+            <span class="why">Click / type on the live page — frame &amp; shadow context handled automatically.</span>
+          </div>
+          <div id="labTryMount"></div>
+        </div>
+        <div class="hintbar">
+          <span>Tip: click any locator row in a capture card to load it here and verify before adding to your test.</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card collapsible" id="pomCard" data-section="pom">
+      <div class="collapse-head" data-collapse-head="pom">
+        <div class="collapse-title">
+          <h2>Page Object</h2>
+          <span class="tag">From captured elements</span>
+        </div>
+        <div class="collapse-right">
+          <span id="pomSummary" class="collapse-summary">Playwright · TypeScript</span>
+          <button id="togglePom" type="button" class="collapse-btn" aria-expanded="false" aria-controls="pomBody" title="Expand Page Object"><span class="chev">▾</span></button>
+        </div>
+      </div>
+      <div id="pomBody" class="card-body" hidden>
+        <p class="muted small">Generate a Page Object from your captured elements using their recommended locator, stability score and frame/shadow context.</p>
+        <div class="pom-grid">
+          <label class="field">Framework
+            <select id="pomFramework">
+              <option value="playwright">Playwright</option>
+              <option value="selenium">Selenium</option>
+            </select>
+          </label>
+          <label class="field">Language
+            <select id="pomLanguage"></select>
+          </label>
+        </div>
+        <label class="field">Class name
+          <input id="pomClassName" type="text" value="CapturedPage" spellcheck="false" />
+        </label>
+        <div class="row">
+          <button id="pomCopyBtn" class="btn small primary">Copy POM</button>
+          <button id="pomDownloadBtn" class="btn small">Download</button>
+        </div>
+        <pre id="pomPreview" class="pom-preview"></pre>
+        <p id="pomMessage" class="muted small"></p>
+      </div>
+    </section>
+
+    <section class="card collapsible" id="closedCard" data-section="closed">
+      <div class="collapse-head" data-collapse-head="closed">
+        <div class="collapse-title">
+          <h2>Closed shadow roots</h2>
+        </div>
+        <div class="collapse-right">
+          <span id="closedSummary" class="collapse-summary">Off</span>
+          <button id="toggleClosed" type="button" class="collapse-btn" aria-expanded="false" aria-controls="closedBody" title="Expand Closed shadow roots"><span class="chev">▾</span></button>
+        </div>
+      </div>
+      <div id="closedBody" class="card-body" hidden>
+        <p id="closedHint" class="muted small">Closed roots cannot be read through <code>element.shadowRoot</code>. Enable this once per page to find them (Chrome shows a debugging notice while scanning).</p>
+        <button id="closedBtn" class="btn">Enable closed-shadow capture</button>
+        <p id="closedResult" class="muted small"></p>
+      </div>
+    </section>
+  </div>
+
+  <div id="recorderStudio" class="rec-studio" hidden>
+    <header class="rec-top-banner">
+      <div class="rec-banner-row">
+        <div class="rec-brand">
+          <div class="rec-brand-mark">QF</div>
+          <div>
+            <div class="rec-brand-title">Interaction Recorder</div>
+            <div class="rec-brand-sub">QA FastTrack · Live session</div>
+          </div>
+        </div>
+        <button id="recBackToSpyBtn" type="button" class="rec-btn rec-ghost rec-small">← Spy</button>
+        <span id="recAccountBadge" class="rec-badge rec-gold">QA FastTrack client</span>
+        <div class="rec-inline-field rec-name" title="Standalone test name">
+          <span>Test</span>
+          <input id="recTestName" type="text" placeholder="Standalone test name" aria-label="Test name" />
+        </div>
+        <div class="rec-grow"></div>
+        <button id="recSaveDraftBtn" type="button" class="rec-btn rec-ghost rec-small">Save draft</button>
+        <button id="recCopyJsonBtn" type="button" class="rec-btn rec-ghost rec-small">Copy JSON</button>
+        <button id="recSaveComponentBtn" type="button" class="rec-btn rec-small">Save Component</button>
+        <button id="recSaveAndTestBtn" type="button" class="rec-btn rec-small rec-primary">Save + Create Test</button>
+      </div>
+
+      <div class="rec-banner-row">
+        <div class="rec-group">
+          <span id="recStateBadge" class="rec-badge rec-red"><span id="recStateDot" class="rec-dot"></span><span id="recStateLabel">Idle</span></span>
+          <button id="recRecordToggleBtn" type="button" class="rec-btn rec-small rec-primary">● Start recording</button>
+          <button id="recPauseBtn" type="button" class="rec-btn rec-small" disabled>⏸ Pause</button>
+        </div>
+        <div class="rec-toggles-inline">
+          <span class="rec-toggle-inline"><span class="rec-dot rec-live-dot"></span> Live capture</span>
+          <span class="rec-toggle-inline">Shadow / iframe aware</span>
+        </div>
+        <div class="rec-grow"></div>
+        <div class="rec-stat-strip">
+          <span class="rec-stat-chip"><b id="recStepCount">0</b> steps</span>
+          <span class="rec-stat-chip rec-ok"><b id="recVerifiedCount">0</b> verified</span>
+          <span class="rec-stat-chip rec-warn"><b id="recNeedsReplayCount">0</b> need replay</span>
+          <span class="rec-stat-chip rec-cyan"><b id="recAvgScore">—</b> avg stability</span>
+        </div>
+        <span class="rec-save-state"><i id="recSaveDot"></i><span id="recSaveStateText">Draft not saved</span></span>
+        <button id="recClearStepsBtn" type="button" class="rec-btn rec-small">Clear</button>
+        <button id="recDownloadBtn" type="button" class="rec-btn rec-small">Download JSON</button>
+      </div>
+
+      <div class="rec-banner-row rec-target-row">
+        <div class="rec-inline-field rec-component-name" title="Auto-generated from Project + Page + Feature">
+          <span>Component</span>
+          <input id="recComponentName" type="text" readonly tabindex="-1" placeholder="Project_Page_Feature" aria-label="Component name (auto-generated)" />
+        </div>
+        <div class="rec-inline-field rec-project" title="Project">
+          <span>Project</span>
+          <select id="recProjectSelect" aria-label="Project"><option value="">Loading…</option></select>
+        </div>
+        <div class="rec-inline-field rec-page" title="Page (max 255 characters)">
+          <span>Page</span>
+          <input id="recPageInput" type="text" list="recPageSuggestions" placeholder="e.g. Login" maxlength="255" aria-label="Page" />
+          <datalist id="recPageSuggestions"></datalist>
+        </div>
+        <div class="rec-inline-field rec-feature" title="Feature (max 20 characters)">
+          <span>Feature</span>
+          <input id="recFeatureInput" type="text" list="recFeatureSuggestions" placeholder="e.g. Sign in" maxlength="20" aria-label="Feature" />
+          <datalist id="recFeatureSuggestions"></datalist>
+        </div>
+        <span id="recExistsBadge" class="rec-badge">Duplicate check idle</span>
+        <div class="rec-grow"></div>
+        <span id="recCatalogHint" class="rec-hint">Select a project to load page / feature suggestions.</span>
+      </div>
+      <div id="recWarningBox" class="rec-warning-box" hidden></div>
+      <div id="recSaveResult" class="rec-save-result" hidden></div>
+    </header>
+
+    <main id="recMainArea" class="rec-main-area">
+      <section class="rec-steps-panel">
+        <div class="rec-panel-head">
+          <div>
+            <div class="rec-panel-title">Recorded steps</div>
+            <div class="rec-muted rec-tiny">Click a step to edit in the side panel. Use ▶ to replay a step live against the page. Hover the page and drag the element (or its cyan grip) here — or just double-click the element — to add a step.</div>
+          </div>
+          <div class="rec-grow"></div>
+          <div class="rec-search-box">⌕ <input id="recStepSearch" type="search" placeholder="Filter steps…" aria-label="Filter steps" /></div>
+          <button id="recAddStepBtn" type="button" class="rec-btn rec-small">＋ Add step</button>
+        </div>
+        <div id="recStepsScroll" class="rec-steps-scroll rec-scroll">
+          <div id="recStepsEmpty" class="rec-empty">
+            <strong>No steps recorded yet.</strong>
+            <span>Start recording and interact with the page, add a manual step, or hover a page element and drag it here (or double-click it) to add a step.</span>
+          </div>
+        </div>
+      </section>
+
+      <aside id="recInspector" class="rec-inspector" aria-hidden="true">
+        <div class="rec-inspector-inner">
+          <div class="rec-insp-head">
+            <div class="rec-insp-title-wrap">
+              <div class="rec-panel-title" id="recInspectorTitle">Edit step</div>
+              <div class="rec-muted rec-tiny" id="recInspectorSubtitle"></div>
+            </div>
+            <div class="rec-grow"></div>
+            <span id="recStepStatusBadge" class="rec-badge rec-warn">Ready</span>
+            <button id="recCloseDrawerBtn" type="button" class="rec-close-drawer" title="Close editor">✕</button>
+          </div>
+          <div class="rec-insp-body rec-scroll">
+            <div id="recStepValidationBox" class="rec-step-errors" hidden></div>
+
+            <div class="rec-insp-card">
+              <h4>Step description</h4>
+              <input id="recStepDescInput" class="rec-text-input" type="text" placeholder="Describe this step" maxlength="255" />
+              <div class="rec-form-grid" style="margin-top:8px">
+                <div>
+                  <span class="rec-field-label">Action type</span>
+                  <select id="recActionTypeSelect" class="rec-select">
+                    <option value="click">Click element</option>
+                    <option value="type">Enter text</option>
+                    <option value="select">Select option</option>
+                    <option value="hover">Hover element</option>
+                    <option value="navigate">Navigate</option>
+                    <option value="clear">Clear input</option>
+                    <option value="verify">Verify element</option>
+                    <option value="wait">Wait</option>
+                  </select>
+                </div>
+                <div>
+                  <span class="rec-field-label">Keyword</span>
+                  <select id="recKeywordSelect" class="rec-select"></select>
+                </div>
+                <div class="rec-full">
+                  <span class="rec-field-label">Input value <span class="rec-muted">(optional)</span></span>
+                  <input id="recStepValueInput" class="rec-text-input" type="text" placeholder="No value for click" />
+                </div>
+                <div class="rec-full">
+                  <span class="rec-field-label">Expected output <span class="rec-muted">(optional)</span></span>
+                  <input id="recExpectedOutputInput" class="rec-text-input" type="text" placeholder="e.g. Dashboard is visible" />
+                </div>
+              </div>
+            </div>
+
+            <div class="rec-insp-card">
+              <h4>Before / after helpers</h4>
+              <div class="rec-helper-group">
+                <div class="rec-helper-label">Before action</div>
+                <div id="recBeforeChips" class="rec-helper-chips"></div>
+                <div class="rec-helper-add">
+                  <input id="recBeforeAddInput" class="rec-text-input rec-mono rec-helper-input" type="text" placeholder="switchToIframe=:css=#frame" />
+                  <button id="recBeforeAddBtn" type="button" class="rec-mini-btn rec-use">Add</button>
+                </div>
+                <div class="rec-helper-presets">
+                  <button type="button" class="rec-preset-btn" data-target="before" data-preset="switchToIframe=:">iframe</button>
+                  <button type="button" class="rec-preset-btn" data-target="before" data-preset="switchToDom=:">shadow</button>
+                  <button type="button" class="rec-preset-btn" data-target="before" data-preset="sendKey=:hover>>locator=">hover</button>
+                  <button type="button" class="rec-preset-btn" data-target="before" data-preset="sendKey=:selectAll">select all</button>
+                  <button type="button" class="rec-preset-btn" data-target="before" data-preset="sendKey=:clear">clear</button>
+                  <button type="button" class="rec-preset-btn" data-target="before" data-preset="waitForElement=:visible>>target=">wait visible</button>
+                </div>
+              </div>
+              <div class="rec-helper-group">
+                <div class="rec-helper-label">After action</div>
+                <div id="recAfterChips" class="rec-helper-chips"></div>
+                <div class="rec-helper-add">
+                  <input id="recAfterAddInput" class="rec-text-input rec-mono rec-helper-input" type="text" placeholder="switchToIframe=:default" />
+                  <button id="recAfterAddBtn" type="button" class="rec-mini-btn rec-use">Add</button>
+                </div>
+                <div class="rec-helper-presets">
+                  <button type="button" class="rec-preset-btn" data-target="after" data-preset="switchToIframe=:default">iframe reset</button>
+                  <button type="button" class="rec-preset-btn" data-target="after" data-preset="switchToDom=:default">shadow reset</button>
+                  <button type="button" class="rec-preset-btn" data-target="after" data-preset="waitForElement=:visible>>target=">wait visible</button>
+                </div>
+              </div>
+              <datalist id="recHelperPresets"></datalist>
+              <div class="rec-context-list" id="recContextSummary"></div>
+            </div>
+
+            <div class="rec-insp-card">
+              <h4>Locator — recommended</h4>
+              <div class="rec-locator-primary" id="recPrimaryLocatorBox">
+                <div class="rec-locator-top">
+                  <span class="rec-score" id="recPrimaryScore">—</span>
+                  <span class="rec-badge" id="recPrimaryType">—</span>
+                  <span class="rec-badge rec-green" id="recPrimaryMatch">Not verified</span>
+                  <span class="rec-badge rec-gold" id="recPrimaryReason">captured locator</span>
+                </div>
+                <textarea id="recPrimaryLocatorInput" class="rec-text-input rec-mono rec-locator-input" rows="3" spellcheck="false" aria-label="Primary locator"></textarea>
+              </div>
+              <div class="rec-locator-actions">
+                <button id="recCopyLocatorBtn" type="button" class="rec-mini-btn">Copy</button>
+                <button id="recVerifyLocatorBtn" type="button" class="rec-mini-btn">Verify locator</button>
+                <button id="recHighlightLocatorBtn" type="button" class="rec-mini-btn">Highlight</button>
+                <button id="recReplayLocatorBtn" type="button" class="rec-mini-btn rec-use">Replay step</button>
+              </div>
+              <div id="recLocatorFeedback" class="rec-locator-feedback"></div>
+            </div>
+
+            <div class="rec-insp-card" id="recAlternativesCard">
+              <h4>Other locator suggestions <span class="rec-muted rec-tiny rec-norm">· click Use to switch</span></h4>
+              <div id="recAltList" class="rec-alt-list"></div>
+            </div>
+
+            <div class="rec-insp-card" id="recEvidenceCard">
+              <h4>Capture context</h4>
+              <div class="rec-evidence">
+                <div class="rec-evidence-row"><b>Target</b><span id="recEvidenceTarget">—</span></div>
+                <div class="rec-evidence-row"><b>Page</b><span id="recEvidenceUrl">—</span></div>
+                <div class="rec-evidence-row"><b>Captured</b><span id="recEvidenceTime">—</span></div>
+                <div class="rec-evidence-row"><b>Context</b><span id="recEvidenceContext">—</span></div>
+              </div>
+            </div>
+
+            <div id="recReplayBanner" class="rec-replay-banner">✓ <span id="recReplayBannerText"></span></div>
+          </div>
+          <div class="rec-insp-footer">
+            <button id="recSaveStepBtn" type="button" class="rec-btn rec-primary">Save &amp; close</button>
+            <button id="recReplayStepBtn" type="button" class="rec-btn rec-play">▶ Replay</button>
+            <button id="recDeleteStepBtn" type="button" class="rec-btn rec-danger" title="Remove this step">Delete</button>
+          </div>
+          <div class="rec-close-hint">Save updates the step and closes this editor, returning to full recorder view.</div>
+        </div>
+      </aside>
+    </main>
   </div>
 
   <div id="upgradeModal" class="upgrade-modal" hidden>
@@ -211,6 +646,10 @@
     <p class="fine">Local-only: captures stay in this browser. No page content is sent anywhere.</p>
   </footer>
 
+  <script src="recorderMapper.js"></script>
+  <script src="recorderSave.js"></script>
+  <script src="dropStepBuilder.js"></script>
   <script src="sidepanel.js"></script>
+  <script src="recorderStudio.js"></script>
 </body>
 </html>
