@@ -12,6 +12,11 @@
                                 try {
                                     if (init && init.mode === 'closed' && root && root.host === this) {
                                         closedRootRegistry.set(this, root);
+                                        try {
+                                            if (typeof window.__qaSpyLiteSyncListenerRoots === 'function') {
+                                                window.__qaSpyLiteSyncListenerRoots();
+                                            }
+                                        } catch (_) {}
                                     }
                                 } catch (_) {}
                                 return root;
@@ -66,6 +71,7 @@
                         } catch (_) {}
                     });
                     state.listenerRoots = [];
+                    state.recentHovers = [];
                     if (state.onMessage) window.removeEventListener('message', state.onMessage, true);
                     document.getElementById(overlayId)?.remove();
                     document.getElementById(tipId)?.remove();
@@ -83,6 +89,7 @@
                 state.hover = null;
                 state.selected = null;
                 state.lastTarget = null;
+                state.recentHovers = [];
                 const quoteXpath = value => {
                     const text = String(value ?? '');
                     if (!text.includes("'")) return `'${text}'`;
@@ -389,6 +396,22 @@
                     } catch (_) {}
                     return roots;
                 };
+
+                const syncListenerRoots = () => {
+                    const existing = new Set(Array.isArray(state.listenerRoots) ? state.listenerRoots : []);
+                    collectListenerRoots().forEach(root => {
+                        if (existing.has(root)) return;
+                        try {
+                            root.addEventListener('pointermove', state.onMove, true);
+                            root.addEventListener('pointerleave', state.onLeave, true);
+                            root.addEventListener('pointerdown', state.onPointerDown, true);
+                            existing.add(root);
+                        } catch (_) {}
+                    });
+                    state.listenerRoots = Array.from(existing);
+                    return state.listenerRoots.length;
+                };
+                window.__qaSpyLiteSyncListenerRoots = syncListenerRoots;
 
                 const publishLiveHover = payload => {
                     window.__qaSelectorSpyLive = payload && payload.locator ? payload : null;
@@ -771,6 +794,74 @@
 
                 const isUniqueXpath = xpath => evaluateXpathCount(xpath) === 1;
 
+                const xpathMatchStats = (xpath, element) => {
+                    try {
+                        const result = document.evaluate(
+                            xpath,
+                            document,
+                            null,
+                            XPathResult.ORDERED_NODE_SNAPSHOT_TYPE,
+                            null,
+                        );
+                        let index = 0;
+                        for (let i = 0; i < result.snapshotLength; i += 1) {
+                            if (result.snapshotItem(i) === element) {
+                                index = i + 1;
+                                break;
+                            }
+                        }
+                        return { count: result.snapshotLength, index };
+                    } catch (_) {
+                        return { count: 0, index: 0 };
+                    }
+                };
+
+                const scoreLiveLocator = selector => {
+                    const value = String(selector || '');
+                    const lower = value.toLowerCase();
+                    const count = evaluateXpathCount(value);
+                    let score = 0;
+                    if (count === 1) score += 45;
+                    else if (count > 1) score += 8;
+                    const positional = /^\(.+\)\[\d+\]$/i.test(value.trim())
+                        || /^\/html(\[|\/|$)/i.test(value)
+                        || /^\/[a-z0-9_-]+\[\d+\]\//i.test(value)
+                        || /\/[a-z*][\w*-]*\[\d+\](?:\/|$)/i.test(value);
+                    let dynamicPenalty = 0;
+                    if (/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(value)) dynamicPenalty += 18;
+                    if (/:r[0-9a-z]+:/i.test(value)) dynamicPenalty += 18;
+                    if (/\b(?:css|sc|emotion|styled|svelte|jsx)-[a-z0-9_-]{3,}\b/i.test(value)) dynamicPenalty += 12;
+                    if (/\b[a-z][a-z0-9_-]*-\d{5,}\b/i.test(value)) dynamicPenalty += 6;
+                    if (/\b\d{6,}\b/.test(value)) dynamicPenalty += 8;
+                    const dynamic = dynamicPenalty > 0 || /dynamic|hashed|volatile/i.test(value);
+                    if (count === 1 && !positional && !dynamic) score += 30;
+                    else if (count > 1) score += 15;
+                    if (/data-(?:testid|test-id|test|qa|cy|automation-id|action)\b/.test(lower)) score += 20;
+                    else if (/\[@id=|^\s*#/.test(lower)) score += 18;
+                    else if (/(?:\[@|\b)(?:name|aria-label|placeholder|title|alt|for|formcontrolname|role)=/.test(lower)) score += 14;
+                    else score += 6;
+                    if (positional) score -= 25;
+                    if (dynamic) score -= 12;
+                    score -= dynamicPenalty;
+                    if (count > 1) score -= 15;
+                    if (value.length > 72) score -= Math.min(4, Math.ceil((value.length - 72) / 40));
+                    return Math.max(0, Math.min(100, Math.round(score)));
+                };
+
+                const rankLiveLocators = list => {
+                    const upper = Array.isArray(list) ? list : [];
+                    const cache = new Map();
+                    const scoreOf = value => {
+                        if (!cache.has(value)) cache.set(value, scoreLiveLocator(value));
+                        return cache.get(value);
+                    };
+                    return upper.slice().sort((a, b) => {
+                        const diff = scoreOf(b) - scoreOf(a);
+                        if (diff) return diff;
+                        return String(a).length - String(b).length;
+                    });
+                };
+
                 const getElementIndexForXpath = element => {
                     if (!element?.parentElement) return 1;
                     const siblings = Array.from(element.parentElement.children || []);
@@ -806,6 +897,326 @@
                         depth += 1;
                     }
                     return '';
+                };
+
+                const textFragmentForXpath = (text, maxLength = 48) => {
+                    const clean = String(text || '').trim().replace(/\s+/g, ' ');
+                    if (!clean) return '';
+                    if (clean.length <= maxLength) return clean;
+                    const sliced = clean.slice(0, maxLength);
+                    const lastSpace = sliced.lastIndexOf(' ');
+                    return (lastSpace > 20 ? sliced.slice(0, lastSpace) : sliced).trim();
+                };
+
+                const stableClassTokens = element => Array.from(element?.classList || [])
+                    .map(token => String(token || '').trim())
+                    .filter(token => token.length > 2 && !/^(ng-|css-|sc-|jsx-|is-|has-)/i.test(token));
+
+                const findScopedAnchors = (element, maxDepth = 6) => {
+                    const anchors = [];
+                    const seen = new Set();
+                    let current = element?.parentElement;
+                    let depth = 0;
+                    while (current && depth < maxDepth) {
+                        const tag = String(current.tagName || '').toLowerCase();
+                        const id = String(current.id || '').trim();
+                        const testIdAttr = ['data-testid', 'data-test-id', 'data-test', 'data-qa', 'data-action']
+                            .find(attr => String(current.getAttribute?.(attr) || '').trim());
+                        const testId = testIdAttr ? String(current.getAttribute?.(testIdAttr) || '').trim() : '';
+                        const name = String(current.getAttribute?.('name') || '').trim();
+                        const ariaLabel = String(current.getAttribute?.('aria-label') || '').trim();
+                        let anchor = '';
+                        if (id) anchor = `//*[@id=${quoteXpath(id)}]`;
+                        else if (testId) anchor = `//*[@${testIdAttr}=${quoteXpath(testId)}]`;
+                        else if (ariaLabel) anchor = `//*[@aria-label=${quoteXpath(ariaLabel)}]`;
+                        else if (name && tag !== 'body') anchor = `//${tag || '*'}[@name=${quoteXpath(name)}]`;
+                        if (anchor && !seen.has(anchor) && isUniqueXpath(anchor)) {
+                            anchors.push({ anchor, tag, depth, node: current });
+                            seen.add(anchor);
+                        }
+                        current = current.parentElement;
+                        depth += 1;
+                    }
+                    return anchors;
+                };
+
+                const buildScopedRelativeXpaths = element => {
+                    const results = [];
+                    const seen = new Set();
+                    const add = value => {
+                        const candidate = String(value || '').trim();
+                        if (!candidate || seen.has(candidate)) return;
+                        seen.add(candidate);
+                        if (isUniqueXpath(candidate)) results.push(candidate);
+                    };
+                    const tag = String(element?.tagName || '').toLowerCase();
+                    if (!tag) return results;
+                    const classTokens = stableClassTokens(element);
+                    const firstClass = classTokens[0] || '';
+                    const classPred = firstClass
+                        ? `contains(concat(' ', normalize-space(@class), ' '), ${quoteXpath(` ${firstClass} `)})`
+                        : '';
+                    const rawClass = String(element.getAttribute?.('class') || '').trim().replace(/\s+/g, ' ');
+                    const rawClassTokens = rawClass ? rawClass.split(' ') : [];
+                    const exactClassPred = rawClassTokens.length > 0 && rawClassTokens.length === classTokens.length
+                        ? `@class=${quoteXpath(rawClass)}`
+                        : '';
+                    const text = (element.innerText || element.textContent || '').trim().replace(/\s+/g, ' ');
+                    const hasBadText = !text || text.length > 100 || /[\u0000-\u001F\u007F]/.test(text);
+                    const textFragment = hasBadText ? '' : textFragmentForXpath(text, 48);
+                    const textPred = textFragment ? `contains(normalize-space(.),${quoteXpath(textFragment)})` : '';
+                    let href = String(element.getAttribute?.('href') || '').trim();
+                    if (/^javascript:/i.test(href) || href.length > 180 || /[?#]/.test(href)) href = '';
+                    const hrefPred = href ? `@href=${quoteXpath(href)}` : '';
+                    const scopes = findScopedAnchors(element, 6);
+                    scopes.forEach(scope => {
+                        if (classPred && textPred) add(`${scope.anchor}//${tag}[${classPred} and ${textPred}]`);
+                        if (classPred && hrefPred) add(`${scope.anchor}//${tag}[${classPred} and ${hrefPred}]`);
+                        if (textPred) add(`${scope.anchor}//${tag}[${textPred}]`);
+                        if (classPred) add(`${scope.anchor}//${tag}[${classPred}]`);
+                        if (hrefPred) add(`${scope.anchor}//${tag}[${hrefPred}]`);
+                    });
+                    const parent = element.parentElement;
+                    if (parent) {
+                        const parentTag = String(parent.tagName || '').toLowerCase();
+                        const parentClass = stableClassTokens(parent)[0] || '';
+                        if (parentTag && parentClass) {
+                            const parentClassPred = `contains(concat(' ', normalize-space(@class), ' '), ${quoteXpath(` ${parentClass} `)})`;
+                            if (classPred && textPred) add(`//${parentTag}[${parentClassPred}]//${tag}[${classPred} and ${textPred}]`);
+                            if (textPred) add(`//${parentTag}[${parentClassPred}]//${tag}[${textPred}]`);
+                            if (classPred && hrefPred) add(`//${parentTag}[${parentClassPred}]//${tag}[${classPred} and ${hrefPred}]`);
+                            if (hrefPred) add(`//${parentTag}[${parentClassPred}]//${tag}[${hrefPred}]`);
+                        }
+                    }
+                    const ownAttrPreds = [];
+                    ['placeholder', 'name', 'aria-label', 'title', 'data-testid', 'data-test-id', 'data-qa', 'data-cy', 'data-action'].forEach(attr => {
+                        const value = String(element.getAttribute?.(attr) || '').trim();
+                        if (value && value.length <= 80) ownAttrPreds.push(`@${attr}=${quoteXpath(value)}`);
+                    });
+                    const ownType = String(element.getAttribute?.('type') || '').trim();
+                    if (ownType && ownType.length <= 40) ownAttrPreds.push(`@type=${quoteXpath(ownType)}`);
+                    const uniqueClassScopes = [];
+                    const genericClassScopes = [];
+                    let ancestor = element.parentElement;
+                    let ancestorDepth = 0;
+                    while (ancestor && ancestorDepth < 8) {
+                        const ancestorTag = String(ancestor.tagName || '').toLowerCase();
+                        const ancestorClasses = stableClassTokens(ancestor);
+                        const ancestorClass = ancestorClasses[0] || '';
+                        if (ancestorTag && ancestorClass && ancestorTag !== 'body' && ancestorTag !== 'html') {
+                            const rawAncestorClass = String(ancestor.getAttribute?.('class') || '').trim().replace(/\s+/g, ' ');
+                            const classScope = ancestorClasses.length === 1 && rawAncestorClass === ancestorClass
+                                ? `//${ancestorTag}[@class=${quoteXpath(ancestorClass)}]`
+                                : `//${ancestorTag}[contains(concat(' ', normalize-space(@class), ' '), ${quoteXpath(` ${ancestorClass} `)})]`;
+                            if (isUniqueXpath(classScope)) uniqueClassScopes.push(classScope);
+                            else genericClassScopes.push(classScope);
+                        }
+                        ancestor = ancestor.parentElement;
+                        ancestorDepth += 1;
+                    }
+                    const findWrappingLabelText = el => {
+                        const labelNode = el?.closest?.('label');
+                        if (labelNode) {
+                            const labelText = String(labelNode.innerText || labelNode.textContent || '').trim().replace(/\s+/g, ' ');
+                            if (labelText && labelText.length <= 60) return labelText;
+                        }
+                        const elId = String(el?.id || '').trim();
+                        if (elId) {
+                            const match = Array.from(document.querySelectorAll('label[for]'))
+                                .find(label => String(label.getAttribute('for') || '').trim() === elId);
+                            if (match) {
+                                const labelText = String(match.innerText || match.textContent || '').trim().replace(/\s+/g, ' ');
+                                if (labelText && labelText.length <= 60) return labelText;
+                            }
+                        }
+                        return '';
+                    };
+                    const labelText = findWrappingLabelText(element);
+                    const addLabelContextCandidates = scopePrefix => {
+                        if (!labelText) return;
+                        const labelExpr = `${scopePrefix}//label[normalize-space(.)=${quoteXpath(labelText)}]`;
+                        const direct = element.parentElement?.tagName?.toLowerCase() === 'label' ? '/' : '//';
+                        if (results.length < 6) add(`${labelExpr}${direct}${tag}`);
+                        if (results.length < 6) add(`${labelExpr}//${tag}`);
+                        if (results.length < 6 && exactClassPred) add(`${labelExpr}//${tag}[${exactClassPred}]`);
+                        if (results.length < 6 && ownAttrPreds.length) {
+                            ownAttrPreds.forEach(attrPred => {
+                                if (results.length < 6) add(`${labelExpr}//${tag}[${attrPred}]`);
+                            });
+                        }
+                    };
+                    addLabelContextCandidates('');
+                    const orderedClassScopes = [...uniqueClassScopes, ...genericClassScopes];
+                    orderedClassScopes.forEach(classScope => {
+                        addLabelContextCandidates(classScope);
+                        if (results.length < 6 && ownAttrPreds.length) {
+                            ownAttrPreds.forEach(attrPred => {
+                                if (results.length < 6) add(`${classScope}//${tag}[${attrPred}]`);
+                                if (results.length < 6 && exactClassPred) add(`${classScope}//${tag}[${exactClassPred} and ${attrPred}]`);
+                            });
+                        }
+                        if (exactClassPred) add(`${classScope}//${tag}[${exactClassPred}]`);
+                        if (classPred) add(`${classScope}//${tag}[${classPred}]`);
+                        if (exactClassPred && textPred) add(`${classScope}//${tag}[${exactClassPred} and ${textPred}]`);
+                        if (classPred && textPred) add(`${classScope}//${tag}[${classPred} and ${textPred}]`);
+                        if (textPred) add(`${classScope}//${tag}[${textPred}]`);
+                        if (exactClassPred && hrefPred) add(`${classScope}//${tag}[${exactClassPred} and ${hrefPred}]`);
+                        if (classPred && hrefPred) add(`${classScope}//${tag}[${classPred} and ${hrefPred}]`);
+                        if (hrefPred) add(`${classScope}//${tag}[${hrefPred}]`);
+                    });
+                    if (hrefPred) add(`//${tag}[${hrefPred}]`);
+                    return results;
+                };
+
+                const xpathNodeFor = xpath => {
+                    try {
+                        const result = document.evaluate(
+                            xpath,
+                            document,
+                            null,
+                            XPathResult.FIRST_ORDERED_NODE_TYPE,
+                            null,
+                        );
+                        return result?.singleNodeValue || null;
+                    } catch (_) {
+                        return null;
+                    }
+                };
+
+                const xpathResolvesTo = (xpath, element) => {
+                    const node = xpathNodeFor(xpath);
+                    return !!node && node === element;
+                };
+
+                const ancestorOrdinalForTag = (descendant, target) => {
+                    let node = descendant?.parentElement || null;
+                    let count = 0;
+                    while (node) {
+                        if (node.tagName === target.tagName) count += 1;
+                        if (node === target) return count;
+                        node = node.parentElement;
+                    }
+                    return 0;
+                };
+
+                const descendantAnchorXpaths = element => {
+                    const results = [];
+                    if (!element || element.nodeType !== Node.ELEMENT_NODE) return results;
+                    const targetTag = String(element.tagName || '').toLowerCase();
+                    if (!targetTag) return results;
+                    const classTokens = stableClassTokens(element);
+                    const classPred = classTokens.length
+                        ? `contains(concat(' ', normalize-space(@class), ' '), ${quoteXpath(` ${classTokens[0]} `)})`
+                        : '';
+                    const scopes = findScopedAnchors(element, 6);
+                    const seen = new Set();
+                    const add = value => {
+                        const candidate = String(value || '').trim();
+                        if (!candidate || seen.has(candidate) || candidate.length > 320) return;
+                        seen.add(candidate);
+                        if (xpathResolvesTo(candidate, element) && results.length < 8) results.push(candidate);
+                    };
+                    const addClimbCandidates = (anchorExpr, descendant) => {
+                        if (!anchorExpr || !descendant) return;
+                        const ordinal = ancestorOrdinalForTag(descendant, element);
+                        if (classPred) {
+                            add(`${anchorExpr}/ancestor::${targetTag}[${classPred}][1]`);
+                        }
+                        if (ordinal > 0) {
+                            add(`${anchorExpr}/ancestor::${targetTag}[${ordinal}]`);
+                        }
+                    };
+                    const descendants = Array.from(element.querySelectorAll?.('*') || [])
+                        .filter(node => {
+                            const tag = String(node.tagName || '').toLowerCase();
+                            return !!tag && !['script', 'style', 'noscript', 'template'].includes(tag)
+                                && !node.closest?.('[data-qa-spy-ui="1"]');
+                        })
+                        .sort((a, b) => (a.children?.length || 0) - (b.children?.length || 0))
+                        .slice(0, 160);
+                    const shortText = node => {
+                        const raw = String(node.innerText || node.textContent || '').trim().replace(/\s+/g, ' ');
+                        if (!raw || raw.length > 60) return '';
+                        if (/^[\d\s.,:;%$€£+\-()/]+$/.test(raw)) return '';
+                        return raw;
+                    };
+                    descendants.forEach(node => {
+                        if (results.length >= 8) return;
+                        const tag = String(node.tagName || '').toLowerCase();
+                        const isLeaf = !node.children || node.children.length === 0;
+                        const text = isLeaf ? shortText(node) : '';
+                        if (text) {
+                            const textAnchor = `//${tag}[normalize-space(.)=${quoteXpath(text)}]`;
+                            if (xpathResolvesTo(textAnchor, node)) {
+                                addClimbCandidates(textAnchor, node);
+                            }
+                            scopes.forEach(scope => {
+                                if (xpathResolvesTo(`${scope.anchor}//${tag}[normalize-space(.)=${quoteXpath(text)}]`, node)) {
+                                    addClimbCandidates(`${scope.anchor}//${tag}[normalize-space(.)=${quoteXpath(text)}]`, node);
+                                    if (classPred) {
+                                        add(`${scope.anchor}//${targetTag}[${classPred}][.//${tag}[normalize-space(.)=${quoteXpath(text)}]]`);
+                                    }
+                                }
+                            });
+                        }
+                        const alt = String(node.getAttribute?.('alt') || '').trim();
+                        if (alt && alt.length <= 100) {
+                            const altAnchor = `//${tag}[@alt=${quoteXpath(alt)}]`;
+                            if (xpathResolvesTo(altAnchor, node)) addClimbCandidates(altAnchor, node);
+                        }
+                        const title = String(node.getAttribute?.('title') || '').trim();
+                        if (title && title.length <= 100) {
+                            const titleAnchor = `//${tag}[@title=${quoteXpath(title)}]`;
+                            if (xpathResolvesTo(titleAnchor, node)) addClimbCandidates(titleAnchor, node);
+                        }
+                        const aria = String(node.getAttribute?.('aria-label') || '').trim();
+                        if (aria && aria.length <= 100) {
+                            const ariaAnchor = `//${tag}[@aria-label=${quoteXpath(aria)}]`;
+                            if (xpathResolvesTo(ariaAnchor, node)) addClimbCandidates(ariaAnchor, node);
+                        }
+                        const testId = String(node.getAttribute?.('data-testid') || '').trim();
+                        if (testId && testId.length <= 100) {
+                            const testAnchor = `//${tag}[@data-testid=${quoteXpath(testId)}]`;
+                            if (xpathResolvesTo(testAnchor, node)) addClimbCandidates(testAnchor, node);
+                        }
+                        if (tag === 'a') {
+                            let href = String(node.getAttribute('href') || '').trim();
+                            if (/^javascript:/i.test(href) || href.length > 180 || /[?#]/.test(href)) href = '';
+                            if (href) {
+                                const hrefAnchor = `//a[@href=${quoteXpath(href)}]`;
+                                if (xpathResolvesTo(hrefAnchor, node)) addClimbCandidates(hrefAnchor, node);
+                            }
+                        }
+                    });
+                    return results;
+                };
+
+                const buildScopedPositionalXpaths = element => {
+                    const results = [];
+                    const scopes = findScopedAnchors(element, 8);
+                    scopes.forEach(scope => {
+                        if (!scope.node || typeof scope.node.contains !== 'function' || !scope.node.contains(element)) return;
+                        const segments = [];
+                        let node = element;
+                        while (node && node !== scope.node && node.nodeType === Node.ELEMENT_NODE && segments.length < 14) {
+                            const tag = String(node.tagName || '').toLowerCase();
+                            if (!tag) return;
+                            let index = 1;
+                            let sibling = node.previousElementSibling;
+                            while (sibling) {
+                                if (sibling.tagName === node.tagName) index += 1;
+                                sibling = sibling.previousElementSibling;
+                            }
+                            segments.unshift(`${tag}[${index}]`);
+                            node = node.parentElement;
+                        }
+                        if (!segments.length || node !== scope.node) return;
+                        const candidate = `${scope.anchor}/${segments.join('/')}`;
+                        if (xpathResolvesTo(candidate, element) && !results.includes(candidate)) {
+                            results.push(candidate);
+                        }
+                    });
+                    return results;
                 };
 
                 const buildLocators = element => {
@@ -846,6 +1257,20 @@
                             push(`//${preferredTag}[@type=${quoteXpath(typeValue)} and @name=${quoteXpath(nameValue)}]`);
                         }
                     }
+                    const text = (element.innerText || element.textContent || '').trim().replace(/\s+/g, ' ');
+                    const hasMojibakeGlyphs = /ÃŽâ€œÃƒÂ»|Ã¯Â¿Â½/.test(text);
+                    const hasSymbolNoise = /[Ã¢â€“Â¸Ã¢â€“Â¾Ã¢â‚¬Â¢Ã¢â€”Â¦Ã¢â€”â€ Ã¢â€”â€¡Ã¢â€“Â Ã¢â€“Â¡Ã¢â€“Â²Ã¢â€“Â¼Ã¢â€”â‚¬Ã¢â€“Â¶]/.test(text);
+                    const hasControlChars = /[\u0000-\u001F\u007F]/.test(text);
+                    if (text && text.length <= 60 && !hasMojibakeGlyphs && !hasSymbolNoise && !hasControlChars) {
+                        const tagTextXpath = `//${preferredTag}[normalize-space(.)=${quoteXpath(text)}]`;
+                        push(tagTextXpath);
+                        const tagTextStats = xpathMatchStats(tagTextXpath, element);
+                        if (tagTextStats.count > 1 && tagTextStats.index > 0) {
+                            push(`(${tagTextXpath})[${tagTextStats.index}]`);
+                        }
+                        push(`//*[normalize-space(.)=${quoteXpath(text)}]`);
+                    }
+                    buildScopedRelativeXpaths(element).forEach(push);
                     const classToken = String(element.getAttribute?.('class') || '')
                         .trim()
                         .split(/\s+/)
@@ -856,14 +1281,6 @@
                         push(`//*[${classContains}]`);
                         if (preferredTag !== wildcardTag) push(`//${preferredTag}[${classContains}]`);
                     }
-                    const text = (element.innerText || element.textContent || '').trim().replace(/\s+/g, ' ');
-                    const hasMojibakeGlyphs = /ÃŽâ€œÃƒÂ»|Ã¯Â¿Â½/.test(text);
-                    const hasSymbolNoise = /[Ã¢â€“Â¸Ã¢â€“Â¾Ã¢â‚¬Â¢Ã¢â€”Â¦Ã¢â€”â€ Ã¢â€”â€¡Ã¢â€“Â Ã¢â€“Â¡Ã¢â€“Â²Ã¢â€“Â¼Ã¢â€”â‚¬Ã¢â€“Â¶]/.test(text);
-                    const hasControlChars = /[\u0000-\u001F\u007F]/.test(text);
-                    if (text && text.length <= 60 && !hasMojibakeGlyphs && !hasSymbolNoise && !hasControlChars) {
-                        push(`//*[normalize-space(.)=${quoteXpath(text)}]`);
-                        push(`//${preferredTag}[normalize-space(.)=${quoteXpath(text)}]`);
-                    }
                     if (text && text.length <= 80 && !hasMojibakeGlyphs && !hasSymbolNoise && !hasControlChars) {
                         push(`//*[contains(normalize-space(.),${quoteXpath(text)})]`);
                         push(`//${preferredTag}[contains(normalize-space(.),${quoteXpath(text)})]`);
@@ -871,8 +1288,196 @@
                     const relative = buildRelativeFromAnchor(element);
                     if (relative) push(relative);
                     push(buildCss(element));
+                    if (uniqueLocators.length === 0) {
+                        descendantAnchorXpaths(element).forEach(push);
+                        if (uniqueLocators.length === 0) {
+                            buildScopedPositionalXpaths(element).forEach(push);
+                        }
+                    }
                     push(buildAbsoluteXpath(element));
-                    return [...uniqueLocators, ...fallbackLocators].slice(0, 10);
+                    return [...rankLiveLocators(uniqueLocators), ...rankLiveLocators(fallbackLocators)].slice(0, 10);
+                };
+
+                const menuLikeNode = node => {
+                    let current = node;
+                    for (let depth = 0; current && depth < 4; depth += 1) {
+                        const role = String(current.getAttribute?.('role') || '').toLowerCase();
+                        const className = String(current.className || '').toLowerCase();
+                        if (/(^|\s)(menu|menuitem|menubar|dropdown|submenu|popover|flyout|drawer|offcanvas)(\s|$)/.test(role)
+                            || /(menu|dropdown|submenu|popover|flyout|drawer|offcanvas|mega)/.test(className)) {
+                            return true;
+                        }
+                        current = current.parentElement;
+                    }
+                    return false;
+                };
+
+                const isExposureTrigger = (trigger, target) => {
+                    if (!trigger || !target || trigger === target || !trigger.isConnected || !target.isConnected) return false;
+                    if (trigger.contains?.(target) || target.contains?.(trigger)) return false;
+                    if ((trigger.querySelectorAll?.('a,button,[role="menuitem"]').length || 0) > 2) return false;
+                    const controls = String(trigger.getAttribute?.('aria-controls') || '').trim();
+                    if (controls) {
+                        const ids = controls.split(/\s+/).filter(Boolean);
+                        for (const id of ids) {
+                            let controlled = null;
+                            try { controlled = document.getElementById(id); } catch (_) { controlled = null; }
+                            if (controlled && (controlled === target || controlled.contains?.(target) || target.contains?.(controlled))) {
+                                return true;
+                            }
+                        }
+                    }
+                    const triggerId = String(trigger.id || '').trim();
+                    if (triggerId) {
+                        let current = target;
+                        for (let depth = 0; current && depth < 16; depth += 1) {
+                            const labelledby = String(current.getAttribute?.('aria-labelledby') || '').trim();
+                            if (labelledby && labelledby.split(/\s+/).includes(triggerId)) return true;
+                            current = current.parentElement;
+                        }
+                    }
+                    const hasPopup = trigger.hasAttribute?.('aria-haspopup') || trigger.hasAttribute?.('aria-expanded');
+                    if (hasPopup && menuLikeNode(target)) return true;
+                    if (trigger.hasAttribute?.('aria-controls') && menuLikeNode(target)) return true;
+                    let current = target.parentElement;
+                    for (let depth = 0; current && depth < 16; depth += 1) {
+                        const role = String(current.getAttribute?.('role') || '').toLowerCase();
+                        const tag = String(current.tagName || '').toLowerCase();
+                        const className = String(current.className || '').toLowerCase();
+                        if (tag === 'li' || role === 'menuitem' || role === 'listitem'
+                            || /(menu-item|menu_item|dropdown|submenu|nav-item)/.test(className)) {
+                            if (current.contains?.(trigger)) {
+                                return menuLikeNode(target) || hasPopup;
+                            }
+                        }
+                        current = current.parentElement;
+                    }
+                    return false;
+                };
+
+                const nearestTriggerControl = node => {
+                    let current = node;
+                    for (let depth = 0; current && current.nodeType === Node.ELEMENT_NODE && depth < 4; depth += 1) {
+                        if (current.matches?.('button, a[href], [role="button"], [aria-haspopup], [aria-controls], [aria-expanded]')) {
+                            return current;
+                        }
+                        current = current.parentElement;
+                    }
+                    return node;
+                };
+
+                const rememberHover = element => {
+                    if (!element || element.nodeType !== Node.ELEMENT_NODE) return;
+                    const now = Date.now();
+                    const trail = (Array.isArray(state.recentHovers) ? state.recentHovers : [])
+                        .filter(entry => entry && entry.element && entry.element !== element && entry.element.isConnected
+                            && now - Number(entry.at || 0) < 10000);
+                    trail.push({ element, at: now });
+                    state.recentHovers = trail.slice(-40);
+                };
+
+                const exposureLabelFor = element => {
+                    const text = String(element?.innerText || element?.textContent || '').trim().replace(/\s+/g, ' ');
+                    if (text && text.length <= 48) return text;
+                    const aria = String(element?.getAttribute?.('aria-label') || '').trim();
+                    if (aria) return aria.slice(0, 48);
+                    const title = String(element?.getAttribute?.('title') || '').trim();
+                    if (title) return title.slice(0, 48);
+                    return String(element?.tagName || 'element').toLowerCase();
+                };
+
+                const buildExposureChain = element => {
+                    if (!element) return [];
+                    const chain = [];
+                    const used = new Set();
+                    const now = Date.now();
+                    const fullTrail = (Array.isArray(state.recentHovers) ? state.recentHovers : [])
+                        .filter(entry => entry && entry.element && entry.element.isConnected
+                            && now - Number(entry.at || 0) < 10000);
+                    const elementEntry = fullTrail.slice().reverse().find(entry => entry.element === element);
+                    let cutoff = elementEntry ? Number(elementEntry.at || now) : now;
+                    let currentNode = element;
+                    for (let depth = 0; depth < 3; depth += 1) {
+                        const trail = fullTrail.filter(entry => Number(entry.at || 0) < cutoff);
+                        let trigger = null;
+                        let triggerEntry = null;
+                        for (let i = trail.length - 1; i >= 0; i -= 1) {
+                            const rawCandidate = trail[i].element;
+                            if (!rawCandidate || used.has(rawCandidate)) continue;
+                            const candidate = nearestTriggerControl(rawCandidate);
+                            if (used.has(candidate)) continue;
+                            if (isExposureTrigger(candidate, currentNode)) {
+                                trigger = candidate;
+                                triggerEntry = trail[i];
+                                break;
+                            }
+                        }
+                        if (!trigger) break;
+                        used.add(trigger);
+                        const locator = buildLocators(trigger)[0] || '';
+                        if (!locator) break;
+                        chain.unshift({
+                            kind: 'menuTrigger',
+                            action: 'hover',
+                            fallbackAction: 'click',
+                            locator,
+                            label: exposureLabelFor(trigger),
+                            tag: String(trigger.tagName || '').toLowerCase(),
+                        });
+                        cutoff = Number(triggerEntry && triggerEntry.at || cutoff - 1);
+                        currentNode = trigger;
+                    }
+                    if (chain.length === 0) {
+                        let discovered = null;
+                        let current = element;
+                        for (let depth = 0; current && depth < 16 && !discovered; depth += 1) {
+                            const labelledby = String(current.getAttribute?.('aria-labelledby') || '').trim();
+                            if (labelledby) {
+                                for (const id of labelledby.split(/\s+/).filter(Boolean)) {
+                                    const node = document.getElementById(id);
+                                    if (node && node !== element && !node.contains?.(element) && !element.contains?.(node)
+                                        && node.matches?.('button, a, [role="button"], [aria-haspopup], [aria-controls], [aria-expanded]')) {
+                                        discovered = node;
+                                        break;
+                                    }
+                                }
+                            }
+                            const currentId = String(current.id || '').trim();
+                            if (!discovered && currentId) {
+                                const controls = Array.from(document.querySelectorAll('[aria-controls], [aria-owns]'))
+                                    .filter(node => {
+                                        if (!node || node === element || node.contains?.(element) || element.contains?.(node)) return false;
+                                        const ids = `${node.getAttribute('aria-controls') || ''} ${node.getAttribute('aria-owns') || ''}`.split(/\s+/);
+                                        return ids.includes(currentId);
+                                    });
+                                if (controls.length) discovered = controls[0];
+                            }
+                            if (!discovered) {
+                                const role = String(current.getAttribute?.('role') || '').toLowerCase();
+                                const tag = String(current.tagName || '').toLowerCase();
+                                if (tag === 'li' || role === 'menuitem' || role === 'listitem') {
+                                    const control = Array.from(current.querySelectorAll('button, a, [role="button"], [aria-haspopup], [aria-controls]'))
+                                        .find(node => node !== element && !node.contains?.(element));
+                                    if (control) discovered = control;
+                                }
+                            }
+                            current = current.parentElement;
+                        }
+                        if (discovered) {
+                            const locator = buildLocators(discovered)[0] || '';
+                            if (locator) {
+                                chain.push({
+                                    kind: 'menuTrigger',
+                                    action: 'hover',
+                                    fallbackAction: 'click',
+                                    locator,
+                                    label: exposureLabelFor(discovered),
+                                    tag: String(discovered.tagName || '').toLowerCase(),
+                                });
+                            }
+                        }
+                    }
+                    return chain;
                 };
 
                 const formatTip = element => {
@@ -913,9 +1518,11 @@
                 };
 
                 const updatePayload = (element, mode) => {
+                    if (mode === 'hover') rememberHover(element);
                     const paths = buildLocators(element);
                     const iframeChain = buildIframeChain();
                     const shadowChain = buildShadowChain(element);
+                    const exposureChain = buildExposureChain(element);
                     const tag = String(element?.tagName || '').toLowerCase();
                     const isFrameTag = tag === 'iframe' || tag === 'frame';
                     let value = buildTraversalValue(iframeChain, shadowChain);
@@ -932,6 +1539,7 @@
                         locatorKind,
                         iframeChain,
                         shadowChain,
+                        exposureChain,
                         tip: formatTip(element),
                         depth: currentDepth,
                         mode,
@@ -1607,6 +2215,352 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
 
                 const isUniqueXpath = xpath => evaluateXpathCount(xpath) === 1;
 
+                const xpathMatchStatsAdvanced = (xpath, element) => {
+                    try {
+                        const result = document.evaluate(
+                            xpath,
+                            document,
+                            null,
+                            XPathResult.ORDERED_NODE_SNAPSHOT_TYPE,
+                            null,
+                        );
+                        let index = 0;
+                        for (let i = 0; i < result.snapshotLength; i += 1) {
+                            if (result.snapshotItem(i) === element) {
+                                index = i + 1;
+                                break;
+                            }
+                        }
+                        return { count: result.snapshotLength, index };
+                    } catch (_) {
+                        return { count: 0, index: 0 };
+                    }
+                };
+
+                const scoreLiveLocatorAdvanced = selector => {
+                    const value = String(selector || '');
+                    const lower = value.toLowerCase();
+                    const count = evaluateXpathCount(value);
+                    let score = 0;
+                    if (count === 1) score += 45;
+                    else if (count > 1) score += 8;
+                    const positional = /^\(.+\)\[\d+\]$/i.test(value.trim())
+                        || /^\/html(\[|\/|$)/i.test(value)
+                        || /^\/[a-z0-9_-]+\[\d+\]\//i.test(value)
+                        || /\/[a-z*][\w*-]*\[\d+\](?:\/|$)/i.test(value);
+                    let dynamicPenalty = 0;
+                    if (/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(value)) dynamicPenalty += 18;
+                    if (/:r[0-9a-z]+:/i.test(value)) dynamicPenalty += 18;
+                    if (/\b(?:css|sc|emotion|styled|svelte|jsx)-[a-z0-9_-]{3,}\b/i.test(value)) dynamicPenalty += 12;
+                    if (/\b[a-z][a-z0-9_-]*-\d{5,}\b/i.test(value)) dynamicPenalty += 6;
+                    if (/\b\d{6,}\b/.test(value)) dynamicPenalty += 8;
+                    const dynamic = dynamicPenalty > 0 || /dynamic|hashed|volatile/i.test(value);
+                    if (count === 1 && !positional && !dynamic) score += 30;
+                    else if (count > 1) score += 15;
+                    if (/data-(?:testid|test-id|test|qa|cy|automation-id|action)\b/.test(lower)) score += 20;
+                    else if (/\[@id=|^\s*#/.test(lower)) score += 18;
+                    else if (/(?:\[@|\b)(?:name|aria-label|placeholder|title|alt|for|formcontrolname|role)=/.test(lower)) score += 14;
+                    else score += 6;
+                    if (positional) score -= 25;
+                    if (dynamic) score -= 12;
+                    score -= dynamicPenalty;
+                    if (count > 1) score -= 15;
+                    if (value.length > 72) score -= Math.min(4, Math.ceil((value.length - 72) / 40));
+                    return Math.max(0, Math.min(100, Math.round(score)));
+                };
+
+                const rankLiveLocatorsAdvanced = list => {
+                    const upper = Array.isArray(list) ? list : [];
+                    const cache = new Map();
+                    const scoreOf = value => {
+                        if (!cache.has(value)) cache.set(value, scoreLiveLocatorAdvanced(value));
+                        return cache.get(value);
+                    };
+                    return upper.slice().sort((a, b) => {
+                        const diff = scoreOf(b) - scoreOf(a);
+                        if (diff) return diff;
+                        return String(a).length - String(b).length;
+                    });
+                };
+
+                const textFragmentForScopedXpath = (text, maxLength = 48) => {
+                    const clean = String(text || '').trim().replace(/\s+/g, ' ');
+                    if (!clean) return '';
+                    if (clean.length <= maxLength) return clean;
+                    const sliced = clean.slice(0, maxLength);
+                    const lastSpace = sliced.lastIndexOf(' ');
+                    return (lastSpace > 20 ? sliced.slice(0, lastSpace) : sliced).trim();
+                };
+
+                const stableScopedClassTokens = element => Array.from(element?.classList || [])
+                    .map(token => String(token || '').trim())
+                    .filter(token => token.length > 2 && !/^(ng-|css-|sc-|jsx-|is-|has-)/i.test(token));
+
+                const findScopedAnchors = (element, maxDepth = 6) => {
+                    const anchors = [];
+                    const seen = new Set();
+                    let current = element?.parentElement;
+                    let depth = 0;
+                    while (current && depth < maxDepth) {
+                        const tag = String(current.tagName || '').toLowerCase();
+                        const id = String(current.id || '').trim();
+                        const testIdAttr = ['data-testid', 'data-test-id', 'data-test', 'data-qa', 'data-action']
+                            .find(attr => String(current.getAttribute?.(attr) || '').trim());
+                        const testId = testIdAttr ? String(current.getAttribute?.(testIdAttr) || '').trim() : '';
+                        const name = String(current.getAttribute?.('name') || '').trim();
+                        const ariaLabel = String(current.getAttribute?.('aria-label') || '').trim();
+                        let anchor = '';
+                        if (id) anchor = `//*[@id=${quoteXpath(id)}]`;
+                        else if (testId) anchor = `//*[@${testIdAttr}=${quoteXpath(testId)}]`;
+                        else if (ariaLabel) anchor = `//*[@aria-label=${quoteXpath(ariaLabel)}]`;
+                        else if (name && tag !== 'body') anchor = `//${tag || '*'}[@name=${quoteXpath(name)}]`;
+                        if (anchor && !seen.has(anchor) && isUniqueXpath(anchor)) {
+                            anchors.push({ anchor, tag, depth, node: current });
+                            seen.add(anchor);
+                        }
+                        current = current.parentElement;
+                        depth += 1;
+                    }
+                    return anchors;
+                };
+
+                const buildScopedRelativeXpaths = element => {
+                    const results = [];
+                    const seen = new Set();
+                    const add = value => {
+                        const candidate = String(value || '').trim();
+                        if (!candidate || seen.has(candidate)) return;
+                        seen.add(candidate);
+                        if (isUniqueXpath(candidate)) results.push(candidate);
+                    };
+                    const tag = String(element?.tagName || '').toLowerCase();
+                    if (!tag) return results;
+                    const classTokens = stableScopedClassTokens(element);
+                    const firstClass = classTokens[0] || '';
+                    const classPred = firstClass
+                        ? `contains(concat(' ', normalize-space(@class), ' '), ${quoteXpath(` ${firstClass} `)})`
+                        : '';
+                    const rawClass = String(element.getAttribute?.('class') || '').trim().replace(/\s+/g, ' ');
+                    const rawClassTokens = rawClass ? rawClass.split(' ') : [];
+                    const exactClassPred = rawClassTokens.length > 0 && rawClassTokens.length === classTokens.length
+                        ? `@class=${quoteXpath(rawClass)}`
+                        : '';
+                    const text = (element.innerText || element.textContent || '').trim().replace(/\s+/g, ' ');
+                    const hasBadText = !text || text.length > 100 || /[\u0000-\u001F\u007F]/.test(text);
+                    const textFragment = hasBadText ? '' : textFragmentForScopedXpath(text, 48);
+                    const textPred = textFragment ? `contains(normalize-space(.),${quoteXpath(textFragment)})` : '';
+                    let href = String(element.getAttribute?.('href') || '').trim();
+                    if (/^javascript:/i.test(href) || href.length > 180 || /[?#]/.test(href)) href = '';
+                    const hrefPred = href ? `@href=${quoteXpath(href)}` : '';
+                    findScopedAnchors(element, 6).forEach(scope => {
+                        if (classPred && textPred) add(`${scope.anchor}//${tag}[${classPred} and ${textPred}]`);
+                        if (classPred && hrefPred) add(`${scope.anchor}//${tag}[${classPred} and ${hrefPred}]`);
+                        if (textPred) add(`${scope.anchor}//${tag}[${textPred}]`);
+                        if (classPred) add(`${scope.anchor}//${tag}[${classPred}]`);
+                        if (hrefPred) add(`${scope.anchor}//${tag}[${hrefPred}]`);
+                    });
+                    const parent = element.parentElement;
+                    if (parent) {
+                        const parentTag = String(parent.tagName || '').toLowerCase();
+                        const parentClass = stableScopedClassTokens(parent)[0] || '';
+                        if (parentTag && parentClass) {
+                            const parentClassPred = `contains(concat(' ', normalize-space(@class), ' '), ${quoteXpath(` ${parentClass} `)})`;
+                            if (classPred && textPred) add(`//${parentTag}[${parentClassPred}]//${tag}[${classPred} and ${textPred}]`);
+                            if (textPred) add(`//${parentTag}[${parentClassPred}]//${tag}[${textPred}]`);
+                            if (classPred && hrefPred) add(`//${parentTag}[${parentClassPred}]//${tag}[${classPred} and ${hrefPred}]`);
+                            if (hrefPred) add(`//${parentTag}[${parentClassPred}]//${tag}[${hrefPred}]`);
+                        }
+                    }
+                    const ownAttrPreds = [];
+                    ['placeholder', 'name', 'aria-label', 'title', 'data-testid', 'data-test-id', 'data-qa', 'data-cy', 'data-action'].forEach(attr => {
+                        const value = String(element.getAttribute?.(attr) || '').trim();
+                        if (value && value.length <= 80) ownAttrPreds.push(`@${attr}=${quoteXpath(value)}`);
+                    });
+                    const ownType = String(element.getAttribute?.('type') || '').trim();
+                    if (ownType && ownType.length <= 40) ownAttrPreds.push(`@type=${quoteXpath(ownType)}`);
+                    const uniqueClassScopes = [];
+                    const genericClassScopes = [];
+                    let ancestor = element.parentElement;
+                    let ancestorDepth = 0;
+                    while (ancestor && ancestorDepth < 8) {
+                        const ancestorTag = String(ancestor.tagName || '').toLowerCase();
+                        const ancestorClasses = stableScopedClassTokens(ancestor);
+                        const ancestorClass = ancestorClasses[0] || '';
+                        if (ancestorTag && ancestorClass && ancestorTag !== 'body' && ancestorTag !== 'html') {
+                            const rawAncestorClass = String(ancestor.getAttribute?.('class') || '').trim().replace(/\s+/g, ' ');
+                            const classScope = ancestorClasses.length === 1 && rawAncestorClass === ancestorClass
+                                ? `//${ancestorTag}[@class=${quoteXpath(ancestorClass)}]`
+                                : `//${ancestorTag}[contains(concat(' ', normalize-space(@class), ' '), ${quoteXpath(` ${ancestorClass} `)})]`;
+                            if (isUniqueXpath(classScope)) uniqueClassScopes.push(classScope);
+                            else genericClassScopes.push(classScope);
+                        }
+                        ancestor = ancestor.parentElement;
+                        ancestorDepth += 1;
+                    }
+                    const findWrappingLabelText = el => {
+                        const labelNode = el?.closest?.('label');
+                        if (labelNode) {
+                            const labelText = String(labelNode.innerText || labelNode.textContent || '').trim().replace(/\s+/g, ' ');
+                            if (labelText && labelText.length <= 60) return labelText;
+                        }
+                        const elId = String(el?.id || '').trim();
+                        if (elId) {
+                            const match = Array.from(document.querySelectorAll('label[for]'))
+                                .find(label => String(label.getAttribute('for') || '').trim() === elId);
+                            if (match) {
+                                const labelText = String(match.innerText || match.textContent || '').trim().replace(/\s+/g, ' ');
+                                if (labelText && labelText.length <= 60) return labelText;
+                            }
+                        }
+                        return '';
+                    };
+                    const labelText = findWrappingLabelText(element);
+                    const addLabelContextCandidates = scopePrefix => {
+                        if (!labelText) return;
+                        const labelExpr = `${scopePrefix}//label[normalize-space(.)=${quoteXpath(labelText)}]`;
+                        const direct = element.parentElement?.tagName?.toLowerCase() === 'label' ? '/' : '//';
+                        if (results.length < 6) add(`${labelExpr}${direct}${tag}`);
+                        if (results.length < 6) add(`${labelExpr}//${tag}`);
+                        if (results.length < 6 && exactClassPred) add(`${labelExpr}//${tag}[${exactClassPred}]`);
+                        if (results.length < 6 && ownAttrPreds.length) {
+                            ownAttrPreds.forEach(attrPred => {
+                                if (results.length < 6) add(`${labelExpr}//${tag}[${attrPred}]`);
+                            });
+                        }
+                    };
+                    addLabelContextCandidates('');
+                    const orderedClassScopes = [...uniqueClassScopes, ...genericClassScopes];
+                    orderedClassScopes.forEach(classScope => {
+                        addLabelContextCandidates(classScope);
+                        if (results.length < 6 && ownAttrPreds.length) {
+                            ownAttrPreds.forEach(attrPred => {
+                                if (results.length < 6) add(`${classScope}//${tag}[${attrPred}]`);
+                                if (results.length < 6 && exactClassPred) add(`${classScope}//${tag}[${exactClassPred} and ${attrPred}]`);
+                            });
+                        }
+                        if (exactClassPred) add(`${classScope}//${tag}[${exactClassPred}]`);
+                        if (classPred) add(`${classScope}//${tag}[${classPred}]`);
+                        if (exactClassPred && textPred) add(`${classScope}//${tag}[${exactClassPred} and ${textPred}]`);
+                        if (classPred && textPred) add(`${classScope}//${tag}[${classPred} and ${textPred}]`);
+                        if (textPred) add(`${classScope}//${tag}[${textPred}]`);
+                        if (exactClassPred && hrefPred) add(`${classScope}//${tag}[${exactClassPred} and ${hrefPred}]`);
+                        if (classPred && hrefPred) add(`${classScope}//${tag}[${classPred} and ${hrefPred}]`);
+                        if (hrefPred) add(`${classScope}//${tag}[${hrefPred}]`);
+                    });
+                    if (hrefPred) add(`//${tag}[${hrefPred}]`);
+                    return results;
+                };
+
+                const xpathMatchesElementAdvanced = (xpath, element) => {
+                    try {
+                        const result = document.evaluate(xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null);
+                        return !!result?.singleNodeValue && result.singleNodeValue === element;
+                    } catch (_) {
+                        return false;
+                    }
+                };
+
+                const ancestorOrdinalAdvanced = (descendant, target) => {
+                    let node = descendant?.parentElement || null;
+                    let count = 0;
+                    while (node) {
+                        if (node.tagName === target.tagName) count += 1;
+                        if (node === target) return count;
+                        node = node.parentElement;
+                    }
+                    return 0;
+                };
+
+                const descendantAnchorXpathsAdvanced = element => {
+                    const results = [];
+                    if (!element || element.nodeType !== Node.ELEMENT_NODE) return results;
+                    const targetTag = String(element.tagName || '').toLowerCase();
+                    if (!targetTag) return results;
+                    const classTokens = stableScopedClassTokens(element);
+                    const classPred = classTokens.length
+                        ? `contains(concat(' ', normalize-space(@class), ' '), ${quoteXpath(` ${classTokens[0]} `)})`
+                        : '';
+                    const scopes = findScopedAnchors(element, 6);
+                    const seen = new Set();
+                    const add = value => {
+                        const candidate = String(value || '').trim();
+                        if (!candidate || seen.has(candidate) || candidate.length > 320 || results.length >= 8) return;
+                        seen.add(candidate);
+                        if (xpathMatchesElementAdvanced(candidate, element)) results.push(candidate);
+                    };
+                    const climb = (anchorExpr, descendant) => {
+                        const ordinal = ancestorOrdinalAdvanced(descendant, element);
+                        if (classPred) add(`${anchorExpr}/ancestor::${targetTag}[${classPred}][1]`);
+                        if (ordinal > 0) add(`${anchorExpr}/ancestor::${targetTag}[${ordinal}]`);
+                    };
+                    const descendants = Array.from(element.querySelectorAll?.('*') || [])
+                        .filter(node => {
+                            const tag = String(node.tagName || '').toLowerCase();
+                            return !!tag && !['script', 'style', 'noscript', 'template'].includes(tag)
+                                && !node.closest?.('[data-qa-spy-ui="1"]');
+                        })
+                        .sort((a, b) => (a.children?.length || 0) - (b.children?.length || 0))
+                        .slice(0, 160);
+                    descendants.forEach(node => {
+                        if (results.length >= 8) return;
+                        const tag = String(node.tagName || '').toLowerCase();
+                        const isLeaf = !node.children || node.children.length === 0;
+                        const text = isLeaf ? String(node.innerText || node.textContent || '').trim().replace(/\s+/g, ' ') : '';
+                        if (text && text.length <= 60 && !/^[\d\s.,:;%$€£+\-()/]+$/.test(text)) {
+                            const anchor = `//${tag}[normalize-space(.)=${quoteXpath(text)}]`;
+                            if (xpathMatchesElementAdvanced(anchor, node)) climb(anchor, node);
+                            scopes.forEach(scope => {
+                                const scoped = `${scope.anchor}//${tag}[normalize-space(.)=${quoteXpath(text)}]`;
+                                if (xpathMatchesElementAdvanced(scoped, node)) {
+                                    climb(scoped, node);
+                                    if (classPred) add(`${scope.anchor}//${targetTag}[${classPred}][.//${tag}[normalize-space(.)=${quoteXpath(text)}]]`);
+                                }
+                            });
+                        }
+                        const attrs = [['alt', 'alt'], ['title', 'title'], ['aria-label', 'aria-label'], ['data-testid', 'data-testid']];
+                        attrs.forEach(([attr, label]) => {
+                            const attrValue = String(node.getAttribute?.(attr) || '').trim();
+                            if (!attrValue || attrValue.length > 100) return;
+                            const anchor = `//${tag}[@${label}=${quoteXpath(attrValue)}]`;
+                            if (xpathMatchesElementAdvanced(anchor, node)) climb(anchor, node);
+                        });
+                        if (tag === 'a') {
+                            let href = String(node.getAttribute('href') || '').trim();
+                            if (/^javascript:/i.test(href) || href.length > 180 || /[?#]/.test(href)) href = '';
+                            if (href) {
+                                const anchor = `//a[@href=${quoteXpath(href)}]`;
+                                if (xpathMatchesElementAdvanced(anchor, node)) climb(anchor, node);
+                            }
+                        }
+                    });
+                    return results;
+                };
+
+                const scopedPositionalXpathsAdvanced = element => {
+                    const results = [];
+                    findScopedAnchors(element, 8).forEach(scope => {
+                        if (!scope.node || typeof scope.node.contains !== 'function' || !scope.node.contains(element)) return;
+                        const segments = [];
+                        let node = element;
+                        while (node && node !== scope.node && node.nodeType === Node.ELEMENT_NODE && segments.length < 14) {
+                            const tag = String(node.tagName || '').toLowerCase();
+                            if (!tag) return;
+                            let index = 1;
+                            let sibling = node.previousElementSibling;
+                            while (sibling) {
+                                if (sibling.tagName === node.tagName) index += 1;
+                                sibling = sibling.previousElementSibling;
+                            }
+                            segments.unshift(`${tag}[${index}]`);
+                            node = node.parentElement;
+                        }
+                        if (!segments.length || node !== scope.node) return;
+                        const candidate = `${scope.anchor}/${segments.join('/')}`;
+                        if (xpathMatchesElementAdvanced(candidate, element) && !results.includes(candidate)) results.push(candidate);
+                    });
+                    return results;
+                };
+
                 const buildXpath = element => {
                     const rootNode = element.getRootNode?.();
                     if (rootNode && rootNode.toString?.() === '[object ShadowRoot]') {
@@ -1635,6 +2589,20 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                         push(`//*[@type=${quoteXpath(typeValue)} and @name=${quoteXpath(nameValue)}]`);
                         push(`//${tag}[@type=${quoteXpath(typeValue)} and @name=${quoteXpath(nameValue)}]`);
                     }
+                    const text = (element.innerText || element.textContent || '').trim().replace(/\s+/g, ' ');
+                    const hasMojibakeGlyphs = /ÃŽâ€œÃƒÂ»|Ã¯Â¿Â½/.test(text);
+                    const hasSymbolNoise = /[Ã¢â€“Â¸Ã¢â€“Â¾Ã¢â‚¬Â¢Ã¢â€”Â¦Ã¢â€”â€ Ã¢â€”â€¡Ã¢â€“Â Ã¢â€“Â¡Ã¢â€“Â²Ã¢â€“Â¼Ã¢â€”â‚¬Ã¢â€“Â¶]/.test(text);
+                    const hasControlChars = /[\u0000-\u001F\u007F]/.test(text);
+                    if (text && text.length <= 60 && !hasMojibakeGlyphs && !hasSymbolNoise && !hasControlChars) {
+                        const tagTextXpath = `//${tag}[normalize-space(.)=${quoteXpath(text)}]`;
+                        push(tagTextXpath);
+                        const tagTextStats = xpathMatchStatsAdvanced(tagTextXpath, element);
+                        if (tagTextStats.count > 1 && tagTextStats.index > 0) {
+                            push(`(${tagTextXpath})[${tagTextStats.index}]`);
+                        }
+                        push(`//*[normalize-space(.)=${quoteXpath(text)}]`);
+                    }
+                    buildScopedRelativeXpaths(element).forEach(push);
                     const classToken = String(element.getAttribute?.('class') || '')
                         .trim()
                         .split(/\s+/)
@@ -1644,14 +2612,6 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                         const classContains = `contains(concat(' ', normalize-space(@class), ' '), ${quoteXpath(` ${classToken} `)})`;
                         push(`//*[${classContains}]`);
                         push(`//${tag}[${classContains}]`);
-                    }
-                    const text = (element.innerText || element.textContent || '').trim().replace(/\s+/g, ' ');
-                    const hasMojibakeGlyphs = /ÃŽâ€œÃƒÂ»|Ã¯Â¿Â½/.test(text);
-                    const hasSymbolNoise = /[Ã¢â€“Â¸Ã¢â€“Â¾Ã¢â‚¬Â¢Ã¢â€”Â¦Ã¢â€”â€ Ã¢â€”â€¡Ã¢â€“Â Ã¢â€“Â¡Ã¢â€“Â²Ã¢â€“Â¼Ã¢â€”â‚¬Ã¢â€“Â¶]/.test(text);
-                    const hasControlChars = /[\u0000-\u001F\u007F]/.test(text);
-                    if (text && text.length <= 60 && !hasMojibakeGlyphs && !hasSymbolNoise && !hasControlChars) {
-                        push(`//*[normalize-space(.)=${quoteXpath(text)}]`);
-                        push(`//${tag}[normalize-space(.)=${quoteXpath(text)}]`);
                     }
                     if (text && text.length <= 80 && !hasMojibakeGlyphs && !hasSymbolNoise && !hasControlChars) {
                         push(`//*[contains(normalize-space(.),${quoteXpath(text)})]`);
@@ -1669,9 +2629,16 @@ const injectAdvancedSpyHooksScript = function (currentDepth, currentIframeChain)
                         parts.unshift(`${node.tagName.toLowerCase()}[${index}]`);
                         node = node.parentElement;
                     }
+                    if (!candidates.some(isUniqueXpath)) {
+                        descendantAnchorXpathsAdvanced(element).forEach(push);
+                        if (!candidates.some(isUniqueXpath)) {
+                            scopedPositionalXpathsAdvanced(element).forEach(push);
+                        }
+                    }
                     push(`/${parts.join('/')}`);
-                    const unique = candidates.find(isUniqueXpath);
-                    return unique || candidates[0] || '';
+                    const rankedCandidates = rankLiveLocatorsAdvanced(candidates);
+                    const unique = rankedCandidates.find(isUniqueXpath);
+                    return unique || rankedCandidates[0] || '';
                 };
 
                 const buildIndexedXpath = element => {

@@ -2,17 +2,17 @@
   "manifest_version": 3,
   "name": "QA FastTrack Advanced Spy — Lite",
   "short_name": "QA FastTrack Advanced Spy",
-  "version": "0.4.0",
-  "description": "Advanced spy support for Salesforce, ServiceNow and any website. Hover or click elements inside shadow DOM, frames and closed roots to get every locator type (ID, CSS, XPath, index, Selenium), verify them live, and copy a readable path. Free account: work email unlocks full Lite, personal email gets Basic. Local-only; no page data leaves your browser.",
+  "version": "0.5.0",
+  "description": "Advanced spy and recorder for Salesforce, ServiceNow and any website. Capture elements inside shadow DOM, frames and closed roots, verify locators, try click/type in context, record screens with voice and pointer effects, and export locator bundles/Page Objects. Local-only; no page data leaves your browser.",
   "minimum_chrome_version": "116",
   "permissions": [
     "sidePanel",
     "scripting",
     "storage",
     "tabs",
-    "clipboardWrite"
-  ],
-  "optional_permissions": [
+    "clipboardWrite",
+    "activeTab",
+    "tabCapture",
     "debugger"
   ],
   "host_permissions": [
