@@ -3,7 +3,7 @@
  * Dragging the element/grip to the steps list — or double-clicking the element — adds a step.
  */
 (function () {
-    var DRAG_HANDLE_VERSION = '1.1.1';
+    var DRAG_HANDLE_VERSION = '1.1.4';
     var previousHandle = window.__qaDragHandle;
     if (window.__qaDragHandleLoaded && previousHandle && previousHandle.version === DRAG_HANDLE_VERSION) return;
     // Extension reloaded while this tab stayed open: replace the stale MAIN-world copy.
@@ -17,6 +17,7 @@
     var UI_ROOT_ID = 'qa-drag-handle-root';
     var UI_BOX_ID = 'qa-drag-handle-box';
     var UI_GRIP_ID = 'qa-drag-handle-grip';
+    var UI_BADGE_ID = 'qa-drag-handle-badge';
     var TOKEN_PREFIX = 'qaf:element:';
     var GRIP_SIZE = 36;
     var HOVER_SETTLE_MS = 130;
@@ -38,6 +39,7 @@
         tickTimer: null,
         syncTimer: null,
         managed: null,
+        locatorPreview: null,
         pendingHover: null,
         pendingClick: null,
         lastQuickAdd: null,
@@ -280,6 +282,7 @@
             return {
                 root: root,
                 box: document.getElementById(UI_BOX_ID),
+                badge: document.getElementById(UI_BADGE_ID),
                 grip: document.getElementById(UI_GRIP_ID),
             };
         }
@@ -314,6 +317,29 @@
             zIndex: '2147483646',
         });
 
+        var badge = document.createElement('div');
+        badge.id = UI_BADGE_ID;
+        badge.setAttribute('data-qa-drag-ui', '1');
+        Object.assign(badge.style, {
+            position: 'fixed',
+            left: '0',
+            top: '0',
+            display: 'none',
+            pointerEvents: 'none',
+            zIndex: '2147483647',
+            maxWidth: 'calc(100vw - 16px)',
+            padding: '2px 6px',
+            borderRadius: '5px',
+            border: '1px solid rgba(34, 211, 238, 0.55)',
+            background: 'rgba(8, 51, 68, 0.94)',
+            color: '#ecfeff',
+            font: '600 11px/1.35 system-ui, sans-serif',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            boxShadow: '0 2px 10px rgba(8, 51, 68, 0.35)',
+        });
+
         var grip = document.createElement('div');
         grip.id = UI_GRIP_ID;
         grip.setAttribute('data-qa-drag-ui', '1');
@@ -343,6 +369,7 @@
         });
 
         root.appendChild(box);
+        root.appendChild(badge);
         root.appendChild(grip);
         document.documentElement.appendChild(root);
 
@@ -354,18 +381,20 @@
         grip.addEventListener('mousedown', function (event) {
             try { event.stopPropagation(); } catch (_) {}
         });
-        return { root: root, box: box, grip: grip };
+        return { root: root, box: box, badge: badge, grip: grip };
     }
 
     function hideUi() {
         var box = document.getElementById(UI_BOX_ID);
         var grip = document.getElementById(UI_GRIP_ID);
+        var badge = document.getElementById(UI_BADGE_ID);
         if (box) {
             box.style.opacity = '0';
             box.style.width = '0px';
             box.style.height = '0px';
         }
         if (grip) grip.style.display = 'none';
+        if (badge) badge.style.display = 'none';
     }
 
     function paint() {
@@ -396,6 +425,23 @@
             ui.grip.style.top = Math.min(Math.max(4, anchor.top), maxTop) + 'px';
             ui.grip.style.display = 'block';
         }
+        if (ui.badge) {
+            var preview = state.locatorPreview;
+            if (preview && preview.locator) {
+                ui.badge.textContent = preview.text + '  ·  ' + preview.summary;
+                ui.badge.title = preview.fullText;
+                ui.badge.style.display = 'inline-block';
+                var badgeWidth = ui.badge.offsetWidth || 220;
+                var maxBadgeLeft = Math.max(4, window.innerWidth - badgeWidth - 4);
+                var badgeLeft = Math.min(Math.max(4, rect.left), maxBadgeLeft);
+                var badgeTop = rect.top - 26;
+                if (badgeTop < 4) badgeTop = Math.min(rect.bottom + 6, Math.max(4, window.innerHeight - 24));
+                ui.badge.style.left = badgeLeft + 'px';
+                ui.badge.style.top = badgeTop + 'px';
+            } else {
+                ui.badge.style.display = 'none';
+            }
+        }
     }
 
     function elementGripAnchor(rect) {
@@ -424,11 +470,13 @@
         }
         if (!target) {
             state.hovered = null;
+            state.locatorPreview = null;
             restoreManagedDraggable();
             hideUi();
             return;
         }
         state.hovered = target;
+        state.locatorPreview = buildLocatorPreview(target);
         setManagedDraggable(target);
         paint();
     }
@@ -471,6 +519,7 @@
     function clearHover() {
         cancelPendingHover();
         state.hovered = null;
+        state.locatorPreview = null;
         restoreManagedDraggable();
         hideUi();
     }
@@ -542,6 +591,34 @@
         return '';
     }
 
+    function locatorConfidenceLabel(score) {
+        if (score >= 85) return 'CI-safe';
+        if (score >= 65) return 'Good';
+        if (score >= 45) return 'Risky';
+        return score > 0 ? 'Brittle' : 'No score';
+    }
+
+    function buildLocatorPreview(element) {
+        var info = null;
+        try { info = locatorInfoFor(element); } catch (_) { info = null; }
+        if (!info || !info.locator) return null;
+        var score = Number(info.locatorScore) || 0;
+        var bits = [locatorConfidenceLabel(score) + (score > 0 ? ' ' + score : '')];
+        if (info.locatorFallback === true) bits.push('fallback');
+        else if (info.locatorUnique === true || Number(info.locatorMatchCount) === 1) bits.push('unique');
+        else if (Number(info.locatorMatchCount) > 1) bits.push(Number(info.locatorMatchCount) + ' matches');
+        else bits.push('not verified');
+        var altCount = Array.isArray(info.alternatives) ? info.alternatives.length : 0;
+        if (altCount) bits.push(altCount + ' alt');
+        var locator = String(info.locator);
+        return {
+            locator: locator,
+            text: locator.length > 64 ? locator.slice(0, 61) + '…' : locator,
+            summary: bits.join(' · '),
+            fullText: locator + ' · ' + bits.join(' · '),
+        };
+    }
+
     function locatorInfoFor(element) {
         var generator = window.__qaSpyLiteAllLocators;
         if (typeof generator === 'function') {
@@ -574,6 +651,7 @@
                     locatorMatchCount: Number(primary.matchCount) || 0,
                     locatorType: primary.type || '',
                     locatorReason: primary.reason || 'dropped from page',
+                    locatorFallback: false,
                     alternatives: Array.isArray(result.bundle && result.bundle.alternatives) ? result.bundle.alternatives : [],
                 };
             }
@@ -589,6 +667,7 @@
                 locatorMatchCount: 1,
                 locatorType: 'xpath',
                 locatorReason: 'id fallback',
+                locatorFallback: true,
                 alternatives: [],
             };
         }
@@ -602,6 +681,7 @@
                 locatorMatchCount: 0,
                 locatorType: 'xpath',
                 locatorReason: 'name fallback',
+                locatorFallback: true,
                 alternatives: [],
             };
         }
@@ -615,6 +695,7 @@
             locatorMatchCount: 0,
             locatorType: 'css',
             locatorReason: 'css fallback',
+            locatorFallback: true,
             alternatives: [],
         };
     }
@@ -640,6 +721,28 @@
                 });
             } catch (_) { options = []; }
         }
+        var ariaChecked = attrOf(element, 'aria-checked');
+        var ariaPressed = attrOf(element, 'aria-pressed');
+        var checked = element.checked === true || ariaChecked === 'true' || ariaPressed === 'true';
+        var currentValue = '';
+        if (tag === 'input' && ['checkbox', 'radio', 'submit', 'button', 'reset', 'image', 'file', 'hidden', 'password'].indexOf(type) < 0) {
+            currentValue = String(element.value == null ? '' : element.value);
+        } else if (tag === 'textarea') {
+            currentValue = String(element.value == null ? '' : element.value);
+        } else if (element.isContentEditable) {
+            currentValue = normalizeText(element.innerText || element.textContent || '');
+        }
+        if (currentValue.length > 255) currentValue = currentValue.slice(0, 255);
+        var selectedText = '';
+        if (tag === 'select') {
+            try {
+                var selectedOption = element.options && element.selectedIndex >= 0 ? element.options[element.selectedIndex] : null;
+                selectedText = selectedOption ? normalizeText(selectedOption.textContent || selectedOption.text || '') : '';
+            } catch (_) { selectedText = ''; }
+        }
+        var contentEditableAttr = attrOf(element, 'contenteditable').toLowerCase();
+        var contentEditable = element.isContentEditable === true
+            || (element.hasAttribute && element.hasAttribute('contenteditable') && contentEditableAttr !== 'false');
         return {
             tag: tag,
             type: type,
@@ -657,7 +760,12 @@
             dataTestId: attrOf(element, 'data-testid') || attrOf(element, 'data-test-id') || attrOf(element, 'data-test') || attrOf(element, 'data-qa'),
             label: labelTextFor(element),
             text: text || valueText,
-            contentEditable: element.isContentEditable === true || attrOf(element, 'contenteditable') === 'true',
+            contentEditable: contentEditable,
+            checked: checked,
+            ariaChecked: ariaChecked,
+            ariaPressed: ariaPressed,
+            currentValue: currentValue,
+            selectedText: selectedText,
             multiple: element.multiple === true,
             required: element.required === true,
             readOnly: element.readOnly === true,
@@ -666,10 +774,236 @@
         };
     }
 
+    // ---------- page scanner ----------
+
+    function scanLabelFor(element) {
+        var label = labelTextFor(element);
+        if (!label) label = attrOf(element, 'title') || attrOf(element, 'placeholder') || attrOf(element, 'alt');
+        if (!label) {
+            var tag = String(element.tagName || '').toLowerCase();
+            var type = attrOf(element, 'type').toLowerCase();
+            if (tag === 'input' && ['submit', 'button', 'reset'].indexOf(type) >= 0) {
+                label = normalizeText(element.value || '');
+            }
+        }
+        if (!label) {
+            var text = normalizeText(element.innerText || element.textContent || '');
+            if (text && text.length <= 80) label = text;
+        }
+        if (!label) label = attrOf(element, 'name') || String(element.id || '').trim();
+        return normalizeText(label || '').slice(0, 80);
+    }
+
+    function scanParentOf(element) {
+        if (!element) return null;
+        if (element.parentElement) return element.parentElement;
+        try {
+            var root = element.getRootNode && element.getRootNode();
+            return root && root.host ? root.host : null;
+        } catch (_) { return null; }
+    }
+
+    function isVisibleForScan(element) {
+        try {
+            if (!element || !element.isConnected) return false;
+            var current = element;
+            while (current && current.nodeType === 1) {
+                if (current.hidden === true) return false;
+                if (attrOf(current, 'aria-hidden') === 'true') return false;
+                current = scanParentOf(current);
+            }
+            var rect = element.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return false;
+            var style = window.getComputedStyle ? window.getComputedStyle(element) : null;
+            if (style) {
+                if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false;
+                if (style.opacity === '0') return false;
+            }
+            return true;
+        } catch (_) { return false; }
+    }
+
+    function isDisabledForScan(element) {
+        try {
+            if (element.disabled === true) return true;
+            if (attrOf(element, 'aria-disabled') === 'true') return true;
+            if (element.closest && element.closest('fieldset[disabled], [inert]')) return true;
+        } catch (_) {}
+        return false;
+    }
+
+    function matchesScanControl(element) {
+        var tag = String(element.tagName || '').toLowerCase();
+        if (tag === 'input') {
+            var type = attrOf(element, 'type').toLowerCase();
+            return type !== 'hidden';
+        }
+        if (tag === 'select' || tag === 'textarea' || tag === 'button' || tag === 'summary') return true;
+        if (tag === 'a' && attrOf(element, 'href')) return true;
+        if (element.hasAttribute && element.hasAttribute('contenteditable') && attrOf(element, 'contenteditable').toLowerCase() !== 'false') return true;
+        var role = attrOf(element, 'role').toLowerCase();
+        if (['button', 'link', 'checkbox', 'radio', 'switch', 'combobox', 'menuitem', 'tab', 'option'].indexOf(role) >= 0) return true;
+        if (attrOf(element, 'aria-checked') !== '' || attrOf(element, 'aria-pressed') !== '') return true;
+        return false;
+    }
+
+    function hasVisibleNativeControl(element) {
+        try {
+            var natives = Array.prototype.slice.call(element.querySelectorAll('input, select, textarea, button'));
+            return natives.some(function (node) {
+                var type = attrOf(node, 'type').toLowerCase();
+                if (type === 'hidden') return false;
+                return isVisibleForScan(node);
+            });
+        } catch (_) { return false; }
+    }
+
+    function scanPlanFor(element) {
+        var tag = String(element.tagName || '').toLowerCase();
+        var type = attrOf(element, 'type').toLowerCase();
+        var role = attrOf(element, 'role').toLowerCase();
+        var label = scanLabelFor(element);
+        var ariaChecked = attrOf(element, 'aria-checked');
+        var ariaPressed = attrOf(element, 'aria-pressed');
+        var checked = element.checked === true || ariaChecked === 'true' || ariaPressed === 'true';
+        if (tag === 'select') {
+            var options = [];
+            try { options = Array.prototype.slice.call(element.options || []); } catch (_) { options = []; }
+            var selected = element.selectedIndex >= 0 && options[element.selectedIndex] ? options[element.selectedIndex] : null;
+            var selectedText = selected ? normalizeText(selected.textContent || selected.text || '') : '';
+            if (!selectedText || /^(select|choose|please select)/i.test(selectedText) || !String(selected.value || '').trim()) {
+                var realOption = options.filter(function (option) {
+                    var optionText = normalizeText(option.textContent || option.text || '');
+                    return optionText && String(option.value == null ? '' : option.value).trim() !== ''
+                        && !/^(select|choose|please select)/i.test(optionText);
+                })[0];
+                if (realOption) selectedText = normalizeText(realOption.textContent || realOption.text || '');
+            }
+            return { kind: 'select', action: 'select', description: 'Select ' + (label || 'option'), selectText: selectedText, value: '', label: label, checked: checked };
+        }
+        if (tag === 'input') {
+            if (type === 'checkbox') return { kind: 'checkbox', action: 'click', description: (checked ? 'Uncheck ' : 'Check ') + (label || 'checkbox'), label: label, checked: checked };
+            if (type === 'radio') return { kind: 'radio', action: 'click', description: 'Select ' + (label || attrOf(element, 'name') || 'option'), label: label, checked: checked };
+            if (['submit', 'button', 'reset', 'image'].indexOf(type) >= 0) {
+                return { kind: 'button', action: 'click', description: 'Click ' + ((label || normalizeText(element.value || '')) || 'button'), label: label, checked: checked };
+            }
+            if (type === 'file') return { kind: 'file', action: 'click', description: 'Choose file' + (label ? ' ' + label : ''), label: label };
+            if (type === 'password') return { kind: 'password', action: 'type', description: 'Enter ' + (label || 'password'), value: '', label: label };
+            var current = String(element.value == null ? '' : element.value).trim();
+            if (current.length > 255) current = current.slice(0, 255);
+            return { kind: type || 'text', action: 'type', description: 'Enter ' + (label || type || 'value'), value: current, label: label };
+        }
+        if (tag === 'textarea') {
+            var textareaValue = String(element.value == null ? '' : element.value).trim();
+            if (textareaValue.length > 255) textareaValue = textareaValue.slice(0, 255);
+            return { kind: 'textarea', action: 'type', description: 'Enter ' + (label || 'text'), value: textareaValue, label: label };
+        }
+        var contentEditableAttr = attrOf(element, 'contenteditable').toLowerCase();
+        var contentEditable = element.isContentEditable === true
+            || (element.hasAttribute && element.hasAttribute('contenteditable') && contentEditableAttr !== 'false');
+        if (contentEditable) {
+            var ceValue = normalizeText(element.innerText || element.textContent || '');
+            if (ceValue.length > 255) ceValue = ceValue.slice(0, 255);
+            return { kind: 'contenteditable', action: 'type', description: 'Enter ' + (label || 'text'), value: ceValue, label: label };
+        }
+        if (role === 'switch' || role === 'checkbox' || role === 'radio' || ariaChecked !== '' || ariaPressed !== '') {
+            var kind = role === 'switch' ? 'switch' : role === 'radio' ? 'radio' : (role === 'checkbox' || ariaChecked !== '' ? 'checkbox' : 'toggle');
+            var verb = kind === 'radio' ? 'Select ' : kind === 'checkbox' ? (checked ? 'Uncheck ' : 'Check ') : (checked ? 'Turn off ' : 'Turn on ');
+            return { kind: kind, action: 'click', description: verb + (label || kind), label: label, checked: checked };
+        }
+        if (role === 'link' || tag === 'a') {
+            return { kind: 'link', action: 'click', description: 'Click link' + (label ? ' "' + label + '"' : ''), label: label, isLink: true };
+        }
+        if (role === 'combobox') return { kind: 'combobox', action: 'click', description: 'Open ' + (label || 'dropdown'), label: label };
+        if (tag === 'button' || tag === 'summary' || role === 'button' || role === 'menuitem' || role === 'tab') {
+            return { kind: 'button', action: 'click', description: 'Click ' + (label || 'button'), label: label };
+        }
+        return null;
+    }
+
+    function scanCandidateFor(element, includeLinks, formsOnly) {
+        if (!matchesScanControl(element)) return null;
+        if (!isVisibleForScan(element)) return null;
+        if (isDisabledForScan(element)) return null;
+        var tag = String(element.tagName || '').toLowerCase();
+        var role = attrOf(element, 'role').toLowerCase();
+        var isNative = tag === 'input' || tag === 'select' || tag === 'textarea' || tag === 'button';
+        if (!isNative && hasVisibleNativeControl(element)) return null;
+        var isLink = (tag === 'a' && !!attrOf(element, 'href')) || role === 'link';
+        if (isLink && !includeLinks) return null;
+        var inForm = !!(element.closest && element.closest('form'));
+        if (formsOnly && !inForm) return null;
+        var plan = scanPlanFor(element);
+        if (!plan) return null;
+        var metadata = null;
+        try { metadata = buildMetadata(element); } catch (_) { metadata = null; }
+        if (!metadata) return null;
+        plan.inForm = inForm;
+        plan.isLink = isLink || plan.isLink === true;
+        plan.value = plan.value == null ? '' : String(plan.value);
+        plan.selectText = plan.selectText == null ? '' : String(plan.selectText);
+        return { metadata: metadata, plan: plan };
+    }
+
+    function scanInteractables(options) {
+        var opts = options || {};
+        var max = Math.max(1, Math.min(100, Number(opts.max) || 50));
+        var includeLinks = opts.includeLinks === true;
+        var formsOnly = opts.formsOnly === true;
+        var found = [];
+        var seen = {};
+        function walk(root) {
+            var children = [];
+            try { children = Array.prototype.slice.call(root && root.children || []); } catch (_) { children = []; }
+            for (var i = 0; i < children.length; i += 1) {
+                if (found.length >= max) return;
+                var element = children[i];
+                if (!element || element.nodeType !== 1) continue;
+                if (isDragUi(element)) continue;
+                var tag = String(element.tagName || '').toLowerCase();
+                if (tag === 'script' || tag === 'style' || tag === 'noscript' || tag === 'template' || tag === 'meta' || tag === 'link') continue;
+                if (tag === 'iframe' || tag === 'frame' || tag === 'object' || tag === 'embed') continue;
+                var candidate = scanCandidateFor(element, includeLinks, formsOnly);
+                if (candidate && !seen[candidate.metadata.locator]) {
+                    seen[candidate.metadata.locator] = true;
+                    found.push(candidate);
+                    if (found.length >= max) return;
+                }
+                var shadow = null;
+                try { shadow = element.shadowRoot; } catch (_) { shadow = null; }
+                if (!shadow && window.__qaClosedShadowRoots && typeof window.__qaClosedShadowRoots.get === 'function') {
+                    try { shadow = window.__qaClosedShadowRoots.get(element); } catch (_) { shadow = null; }
+                }
+                if (shadow) walk(shadow);
+                if (found.length >= max) return;
+                walk(element);
+            }
+        }
+        walk(document);
+        return found;
+    }
+
+    function frameChainForMetadata() {
+        if (Array.isArray(state.frameChain) && state.frameChain.length) return state.frameChain.slice();
+        if (window === window.top) return [];
+        var chain = [];
+        try {
+            var win = window;
+            while (win && win !== win.top) {
+                var frameEl = win.frameElement;
+                if (!frameEl) break;
+                chain.unshift(frameDescriptor(frameEl));
+                win = win.parent;
+            }
+        } catch (_) { return []; }
+        return chain;
+    }
+
     function buildMetadata(element) {
         var locatorInfo = locatorInfoFor(element);
         if (!locatorInfo || !locatorInfo.locator) return null;
         var info = elementInfoFor(element);
+        var frameChain = frameChainForMetadata();
         var token = 'qaf-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
         var attributes = {};
         ['id', 'name', 'type', 'placeholder', 'aria-label', 'title', 'href', 'alt', 'autocomplete'].forEach(function (name) {
@@ -681,8 +1015,8 @@
             token: token,
             url: location.href,
             title: document.title,
-            depth: Array.isArray(state.frameChain) ? state.frameChain.length : 0,
-            iframeChain: Array.isArray(state.frameChain) ? state.frameChain.slice() : [],
+            depth: frameChain.length,
+            iframeChain: frameChain,
             shadowChain: shadowHostsFor(element).map(function (selector) { return { selector: selector }; }),
             locator: locatorInfo.locator,
             locatorKind: locatorInfo.locatorKind,
@@ -691,6 +1025,7 @@
             locatorMatchCount: locatorInfo.locatorMatchCount,
             locatorType: locatorInfo.locatorType,
             locatorReason: locatorInfo.locatorReason,
+            locatorFallback: locatorInfo.locatorFallback === true,
             alternatives: locatorInfo.alternatives,
             element: info,
             target: {
@@ -1068,6 +1403,7 @@
         version: DRAG_HANDLE_VERSION,
         start: start,
         stop: stop,
+        scanInteractables: scanInteractables,
         isActive: function () { return state.active; },
         getState: function () {
             return {

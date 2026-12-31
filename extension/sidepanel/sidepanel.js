@@ -92,6 +92,9 @@
         closedHint: el('closedHint'),
         closedBtn: el('closedBtn'),
         closedResult: el('closedResult'),
+        closedConsent: el('closedConsent'),
+        closedRevokeBtn: el('closedRevokeBtn'),
+        closedPermissionState: el('closedPermissionState'),
         filterAll: el('filterAll'),
         filterCss: el('filterCss'),
         filterXpath: el('filterXpath'),
@@ -145,6 +148,10 @@
         closedBody: el('closedBody'),
         toggleClosed: el('toggleClosed'),
         closedSummary: el('closedSummary'),
+        privacyCard: el('privacyCard'),
+        privacyBody: el('privacyBody'),
+        togglePrivacy: el('togglePrivacy'),
+        privacySummary: el('privacySummary'),
         recSource: el('recSource'),
         recFormat: el('recFormat'),
         recResolution: el('recResolution'),
@@ -184,6 +191,15 @@
             return false;
         }
     };
+    const hasDebuggerCapability = () => {
+        try {
+            const manifest = chrome.runtime.getManifest();
+            const permissions = manifest && Array.isArray(manifest.permissions) ? manifest.permissions : [];
+            return permissions.includes('debugger');
+        } catch (_) {
+            return false;
+        }
+    };
 
     const state = {
         account: null,
@@ -211,8 +227,12 @@
         qaKeywords: [],
         qaBeforeAfterSteps: [],
         qaCatalog: { pages: [], features: [] },
+        closedConsentAccepted: false,
+        closedScanning: false,
     };
     const ACCOUNT_SCOPED_STORAGE_KEYS = ['qaProjects', 'qaSelectedProject', 'recorderDrafts'];
+    const CLOSED_CONSENT_STORAGE_KEY = 'closedShadowConsent';
+    const CLOSED_CONSENT_VERSION = 1;
 
     const COLLAPSE_STORAGE_KEY = 'sectionCollapse';
     const sectionDefs = [
@@ -223,6 +243,7 @@
         { key: 'lab', card: ui.labCard, body: ui.labBody, toggle: ui.toggleLab, defaultCollapsed: true },
         { key: 'pom', card: ui.pomCard, body: ui.pomBody, toggle: ui.togglePom, defaultCollapsed: true },
         { key: 'closed', card: ui.closedCard, body: ui.closedBody, toggle: ui.toggleClosed, defaultCollapsed: true },
+        { key: 'privacy', card: ui.privacyCard, body: ui.privacyBody, toggle: ui.togglePrivacy, defaultCollapsed: true },
     ];
 
     const applyCollapse = (def, collapsed) => {
@@ -336,6 +357,89 @@
         if (!license) return false;
         const planKey = String(license.plan || '');
         return license.active === false && planKey.startsWith('business');
+    };
+
+    const updateClosedUi = () => {
+        if (!hasDebuggerCapability()) {
+            if (ui.closedCard) ui.closedCard.hidden = true;
+            if (ui.closedConsent) {
+                ui.closedConsent.disabled = true;
+                ui.closedConsent.checked = false;
+            }
+            if (ui.closedBtn) {
+                ui.closedBtn.disabled = true;
+                ui.closedBtn.textContent = 'Closed-shadow capture not available in Lite build';
+            }
+            if (ui.closedRevokeBtn) ui.closedRevokeBtn.hidden = true;
+            if (ui.closedSummary) ui.closedSummary.textContent = 'Unavailable';
+            if (ui.closedPermissionState) ui.closedPermissionState.textContent = 'Closed-shadow capture is available in the Advanced/Enterprise build.';
+            return;
+        }
+        if (ui.closedCard) ui.closedCard.hidden = false;
+        const business = isBusinessAccount();
+        const consented = !!(ui.closedConsent && ui.closedConsent.checked);
+        if (ui.closedConsent) ui.closedConsent.disabled = !business || state.closedScanning;
+        if (ui.closedBtn) {
+            ui.closedBtn.disabled = !business || !consented || state.closedScanning;
+            ui.closedBtn.textContent = state.closedConsentAccepted
+                ? 'Scan for closed shadow roots'
+                : 'Enable closed-shadow capture';
+        }
+        if (ui.closedRevokeBtn) {
+            ui.closedRevokeBtn.hidden = !state.closedConsentAccepted;
+            ui.closedRevokeBtn.disabled = state.closedScanning;
+        }
+        if (ui.closedPermissionState) {
+            ui.closedPermissionState.textContent = state.closedConsentAccepted
+                ? 'Closed-shadow capture: enabled by your consent. Chrome debugger attaches only when you click Scan and detaches automatically.'
+                : 'Closed-shadow capture: off. Accept the terms and click Enable to opt in.';
+        }
+        if (ui.closedHint) {
+            ui.closedHint.innerHTML = business
+                ? 'Closed roots cannot be read through <code>element.shadowRoot</code>. Chrome requires debugger support in the extension manifest; QA FastTrack does not attach the debugger until you accept the terms below and click Enable.'
+                : 'Available on the Business plan.';
+        }
+    };
+
+    const loadClosedConsent = async () => {
+        if (!hasDebuggerCapability()) {
+            state.closedConsentAccepted = false;
+            try { await chrome.storage.local.remove(CLOSED_CONSENT_STORAGE_KEY); } catch (_) {}
+            updateClosedUi();
+            return;
+        }
+        let accepted = false;
+        try {
+            const stored = await chrome.storage.local.get(CLOSED_CONSENT_STORAGE_KEY);
+            const consent = stored && stored[CLOSED_CONSENT_STORAGE_KEY];
+            accepted = !!(consent && consent.accepted === true && Number(consent.version) === CLOSED_CONSENT_VERSION);
+        } catch (_) {}
+        state.closedConsentAccepted = accepted;
+        if (ui.closedConsent) ui.closedConsent.checked = accepted;
+        if (ui.closedSummary) ui.closedSummary.textContent = accepted ? 'Enabled' : 'Off';
+        updateClosedUi();
+    };
+
+    const clearClosedConsent = async () => {
+        try { await chrome.storage.local.remove(CLOSED_CONSENT_STORAGE_KEY); } catch (_) {}
+        state.closedConsentAccepted = false;
+        if (ui.closedConsent) ui.closedConsent.checked = false;
+        if (ui.closedResult) ui.closedResult.textContent = 'Closed-shadow capture disabled and consent cleared.';
+        if (ui.closedSummary) ui.closedSummary.textContent = 'Off';
+        updateClosedUi();
+    };
+
+    const handleClosedConsentChange = () => {
+        if (ui.closedConsent && !ui.closedConsent.checked && state.closedConsentAccepted) {
+            clearClosedConsent();
+            return;
+        }
+        updateClosedUi();
+    };
+
+    const disableClosedAccess = async () => {
+        if (state.closedScanning) return;
+        await clearClosedConsent();
     };
 
     const TRIAL_DAYS = 14;
@@ -465,6 +569,7 @@
             try { window.__qaRecorderStudio?.syncAccount?.(null); } catch (_) {}
             if (state.workspace === 'recorder') setWorkspaceMode('spy');
             updateAccountPanel();
+            updateClosedUi();
             return;
         }
         const qaFastTrack = isQaFastTrackAccount();
@@ -488,13 +593,7 @@
         if (ui.plansCard) ui.plansCard.hidden = qaFastTrack;
         if (ui.accountManageBtn) ui.accountManageBtn.hidden = qaFastTrack;
         if (ui.accountRefreshBtn) ui.accountRefreshBtn.hidden = qaFastTrack;
-        ui.closedBtn.disabled = !business;
-        ui.closedHint.textContent = business
-            ? 'Closed roots cannot be read through element.shadowRoot. Start Spy scans them automatically; use Enable to rescan after the page adds new closed roots (Chrome shows a debugging notice while scanning).'
-            : 'Available on the Business plan.';
-        ui.closedHint.innerHTML = business
-            ? 'Closed roots cannot be read through <code>element.shadowRoot</code>. Start Spy scans them automatically; use Enable to rescan after the page adds new closed roots (Chrome shows a debugging notice while scanning).'
-            : 'Available on the Business plan.';
+        updateClosedUi();
         if (business) {
             clearLocked();
         }
@@ -2701,15 +2800,43 @@
     };
 
     const seedClosed = async () => {
-        if (!isBusinessAccount()) return;
+        if (!isBusinessAccount() || state.closedScanning) return;
+        if (!hasDebuggerCapability()) {
+            ui.closedResult.textContent = 'Closed-shadow capture is not available in this Lite build.';
+            return;
+        }
         ui.closedResult.textContent = '';
+        if (!ui.closedConsent || !ui.closedConsent.checked) {
+            ui.closedResult.textContent = 'Read and accept the Closed-Shadow Capture Terms before enabling closed-shadow capture.';
+            updateClosedUi();
+            return;
+        }
         const targetTabId = state.tabId && !blockedUrl(state.tabUrl) ? state.tabId : state.pageTabId;
         if (!targetTabId) {
             setError(ui.errorText, 'Open a normal website tab first.');
             return;
         }
-        ui.closedBtn.disabled = true;
-        ui.closedResult.textContent = 'Scanning for closed shadow roots…';
+        let consentSaved = false;
+        try {
+            await chrome.storage.local.set({
+                [CLOSED_CONSENT_STORAGE_KEY]: {
+                    accepted: true,
+                    version: CLOSED_CONSENT_VERSION,
+                    acceptedAt: new Date().toISOString(),
+                    scope: 'debugger-closed-shadow',
+                },
+            });
+            consentSaved = true;
+        } catch (_) {}
+        if (!consentSaved) {
+            ui.closedResult.textContent = 'Could not save consent in Chrome storage. Closed-shadow capture was not started.';
+            updateClosedUi();
+            return;
+        }
+        state.closedConsentAccepted = true;
+        state.closedScanning = true;
+        updateClosedUi();
+        if (ui.closedResult) ui.closedResult.textContent = 'Scanning for closed shadow roots…';
         if (ui.closedSummary) ui.closedSummary.textContent = 'Scanning…';
         try {
             const result = await send({ type: 'spy:seedClosed', tabId: targetTabId, runId: state.runId });
@@ -2723,7 +2850,8 @@
                 if (ui.closedSummary) ui.closedSummary.textContent = result.count ? `${result.count} found` : 'None found';
             }
         } finally {
-            ui.closedBtn.disabled = !isBusinessAccount();
+            state.closedScanning = false;
+            updateClosedUi();
         }
     };
 
@@ -2798,6 +2926,7 @@
         if (state.active) await stopInternal('Idle');
         try { await chrome.storage.local.remove('account'); } catch (_) {}
         state.account = null;
+        if (state.closedConsentAccepted) await clearClosedConsent();
         await clearAccountScopedState();
         updateAccountUi();
         ui.tools.hidden = true;
@@ -3399,6 +3528,8 @@
     ui.copyLiveLocator.addEventListener('click', () => copyText(state.live && state.live.locator));
     ui.copyLivePath.addEventListener('click', () => copyText(state.live && state.live.value));
     ui.closedBtn.addEventListener('click', seedClosed);
+    if (ui.closedConsent) ui.closedConsent.addEventListener('change', handleClosedConsentChange);
+    if (ui.closedRevokeBtn) ui.closedRevokeBtn.addEventListener('click', disableClosedAccess);
     ui.signupContinue.addEventListener('click', handleEmailContinue);
     ui.signupEmail.addEventListener('keydown', event => {
         if (event.key === 'Enter') handleEmailContinue();
@@ -3610,6 +3741,7 @@
     setStatus('Idle', false);
     updateLabType();
     updateAccountUi();
+    loadClosedConsent();
     loadAccount();
     setInterval(() => {
         if (!state.account) return;

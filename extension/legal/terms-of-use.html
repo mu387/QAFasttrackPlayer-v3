@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>QA FastTrack Advanced Spy — Lite Terms of Use</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 20px; background: #f8fafc; color: #0f172a;
+    font: 15px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  main { max-width: 900px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 32px; }
+  h1 { margin: 0 0 4px; font-size: 1.6rem; letter-spacing: -.02em; }
+  h2 { margin: 28px 0 10px; font-size: 1.08rem; }
+  h3 { margin: 18px 0 6px; font-size: .96rem; }
+  p, li { margin: 6px 0; }
+  .meta { color: #475569; font-size: .88rem; }
+  .summary { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 10px; padding: 14px 16px; margin: 18px 0; }
+  code { background: #f1f5f9; border-radius: 4px; padding: 1px 5px; font-size: .88em; }
+  a { color: #0369a1; }
+  footer { margin-top: 28px; padding-top: 14px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: .85rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>QA FastTrack Terms of Use</h1>
+  <p class="meta">Effective date: December 30, 2026 · Version 1.1 · These Terms govern your use of the QA FastTrack website, client portal, QA FastTrack Local Player / runner, and the QA FastTrack Advanced Spy — Lite Chrome extension (Lite and Advanced/Enterprise builds), including Recorder Studio and the screen recorder (together, the “Services”).</p>
+
+  <div class="summary">
+    <strong>Key point:</strong> Use the Extension only on websites and systems you own or are authorized to test. The <strong>Lite build</strong> does not request the <code>debugger</code> permission and does not include closed-shadow capture. In the <strong>Advanced/Enterprise build</strong>, closed-shadow capture is an opt-in feature that uses Chrome’s <code>debugger</code> permission. Chrome requires this permission to be declared at install because it cannot be requested at runtime; the Extension does not attach the debugger until you explicitly accept these Terms and enable the feature. Chrome displays a debugging notice while the scan runs, and the debugger detaches automatically when the scan finishes.
+  </div>
+
+  <h2>1. Acceptance of these Terms</h2>
+  <p>By accessing the QA FastTrack website/client portal, installing the Extension, or using the Services, you agree to these Terms of Use and to our <a href="privacy-policy.html">Privacy Policy</a>. If you use the Services on behalf of an organization, you represent that you are authorized to accept these Terms for that organization. If you do not agree, do not use the Services.</p>
+
+  <h2>2. Definitions</h2>
+  <p>“Account” means your QA FastTrack or Spy Lite account. “Customer Content” means data, test steps, locators, screenshots, recordings or other content you submit to or capture through the Services. “Extension” means the QA FastTrack Advanced Spy — Lite Chrome extension, including the Lite and Advanced/Enterprise builds. “Services” has the meaning in the preamble. “Subscription” means a paid plan for the Services.</p>
+
+  <h2>3. Eligibility and account security</h2>
+  <p>You must be at least 18 years old (or the age of majority in your jurisdiction) and have authority to bind yourself or your organization. You are responsible for maintaining the confidentiality of account credentials, for activity under your Account, and for promptly notifying us of unauthorized access. We may suspend Accounts that pose a security or legal risk.</p>
+
+  <h2>4. License and restrictions</h2>
+  <p>Subject to these Terms, QA FastTrack grants you a limited, non-exclusive, non-transferable, revocable license to use the Services for your internal QA, testing and development activities. You may not:</p>
+  <ul>
+    <li>Use the Services to test, scan or interact with websites or systems you do not own or lack permission to test;</li>
+    <li>Bypass access controls, authentication, security measures or contractual restrictions of any website or system;</li>
+    <li>Rent, lease, resell, sublicense, distribute or provide the Services to third parties as a managed service;</li>
+    <li>Reverse engineer, decompile, disassemble or attempt to derive source code or non-public APIs, except as permitted by applicable law;</li>
+    <li>Use the Services to build or distribute malware, scrape data in violation of law or site terms, or interfere with any website or service;</li>
+    <li>Impose an unreasonable load on our infrastructure or use the Services for unlawful, deceptive, abusive or infringing activity;</li>
+    <li>Remove or alter proprietary notices, or use QA FastTrack’s names or marks without permission.</li>
+  </ul>
+
+  <h2>5. Your responsibilities and acceptable use</h2>
+  <p>You are responsible for:</p>
+  <ul>
+    <li>Ensuring you have authority to inspect and record each page, application and form field;</li>
+    <li>Protecting captured locators, test data, credentials and recordings;</li>
+    <li>Complying with your organization’s policies and all applicable laws, including privacy, data protection, export, and computer-access laws;</li>
+    <li>Avoiding recording secrets, production credentials or personal data unless your organization has authorized it and appropriate safeguards are in place;</li>
+    <li>Ensuring Customer Content is accurate, lawful and does not infringe third-party rights or contain malicious code.</li>
+  </ul>
+
+  <h2>6. Customer Content and data</h2>
+  <p>As between you and QA FastTrack, you retain all right, title and interest in Customer Content. You grant QA FastTrack a limited, non-exclusive, worldwide, royalty-free license to host, process, transmit and display Customer Content solely as necessary to provide the Services and support. You represent that you have all consents and rights needed for Customer Content. The Services are not designed for sensitive personal information (such as health, financial account, government ID or special-category data); you must not submit such data unless separately agreed in writing. You are responsible for maintaining backups of your own exports/recordings.</p>
+
+  <h2>7. Closed-shadow capture and debugger permission</h2>
+  <p>The Lite build does not include closed-shadow capture and does not request the <code>debugger</code> permission. In the Advanced/Enterprise build, closed-shadow capture is an opt-in feature for pages that create closed shadow roots. It is off by default and is not activated when you start Spy or Recorder, or when a page loads.</p>
+  <ul>
+    <li>To use it, you must check the consent box in the Extension and click <strong>Enable closed-shadow capture</strong>.</li>
+    <li>Chrome does not allow <code>debugger</code> to be requested at runtime, so the Extension declares it in the manifest and Chrome displays an install-time warning. The Extension does not attach the debugger until you opt in.</li>
+    <li>The Extension attaches Chrome’s debugger to the selected tab only for the scan and detaches automatically when the scan finishes. Chrome shows a debugging notice while it is attached.</li>
+    <li>Closed-shadow capture processes DOM structure locally and does not upload page content to QA FastTrack.</li>
+    <li>You may turn off the feature and clear the stored consent record at any time using <strong>Disable closed-shadow capture</strong> or by unchecking consent in the Extension. To remove the permission itself, disable or uninstall the Extension in Chrome.</li>
+  </ul>
+  <p>Use closed-shadow capture only on pages you are authorized to inspect. You understand that attaching a debugger may conflict with some site features or browser policies, and you accept that risk when you enable it.</p>
+
+  <h2>8. Plans, trials, billing and cancellation</h2>
+  <p>Some features require a QA FastTrack account or a paid Business plan. Current plan features and prices are shown in the Services or at purchase. Business plans may include a <strong>14-day free trial</strong>, after which fees apply unless cancelled before the trial ends. Subscriptions renew automatically (monthly or yearly) until cancelled; you can cancel at any time, effective at the end of the current billing period unless stated otherwise. Lifetime plans are one-time purchases. We offer a <strong>30-day money-back guarantee</strong> on eligible first purchases as described at purchase; all other fees are non-refundable except where required by law. You are responsible for applicable taxes. Payment processing is handled by a third-party payment provider (currently Stripe); QA FastTrack does not receive or store full payment card details in the Extension. We may correct billing errors and change prices for future renewals with notice where required.</p>
+
+  <h2>9. Support and service levels</h2>
+  <p>Support is provided as described in your plan or order (email/chat during business hours; trial/free users receive community/self-serve support). We do not promise a specific uptime SLA unless a separate written agreement says so. We may perform maintenance, updates or emergency fixes that temporarily affect availability.</p>
+
+  <h2>10. Privacy, DPA and subprocessors</h2>
+  <p>Our <a href="privacy-policy.html">Privacy Policy</a> explains how we handle personal information. The Extension is local-first: page content and recordings remain in your browser or on your computer unless you explicitly export or save them to QA FastTrack. Where you submit Customer Content containing personal information and we act as a processor, our <a href="data-processing-addendum.html">Data Processing Addendum (DPA)</a> applies and is incorporated into these Terms. Our current subprocessors are listed at <a href="subprocessors.html">subprocessors.html</a>; we will give notice of material changes as described in the DPA.</p>
+
+  <h2>11. Third-party services and websites</h2>
+  <p>You may use the Services with third-party websites and QA FastTrack integrations (for example, test management or DevOps platforms). Those services are governed by their own terms and privacy policies. QA FastTrack is not responsible for third-party websites, services or data practices, and you are responsible for complying with their terms.</p>
+
+  <h2>12. Intellectual property and feedback</h2>
+  <p>The Services, including software, documentation, design and trademarks, are owned by QA FastTrack or its licensors. These Terms do not transfer ownership rights to you. You retain ownership of Customer Content. If you provide feedback or suggestions, you grant QA FastTrack a perpetual, worldwide, royalty-free license to use them to improve the Services without obligation to you.</p>
+
+  <h2>13. Confidentiality</h2>
+  <p>Each party will protect the other’s non-public information using reasonable care and use it only to perform or receive the Services. This does not apply to information that is public through no fault, independently developed, or lawfully received from a third party, or to disclosures required by law (with prompt notice where permitted).</p>
+
+  <h2>14. Export control and sanctions</h2>
+  <p>You may not use the Services if you are located in, organized under, or resident in a country or territory subject to comprehensive trade sanctions, or if you are on a restricted-party list. You will comply with applicable export control and sanctions laws.</p>
+
+  <h2>15. Changes to the Services or these Terms</h2>
+  <p>We may update, suspend or discontinue features of the Services and may update these Terms to reflect changes. We will update the effective date and version on this page. Material changes will be communicated in the Services or on the QA FastTrack website before they take effect where required. Continued use after an update means you accept the updated Terms.</p>
+
+  <h2>16. Disclaimer of warranties</h2>
+  <p>THE SERVICES ARE PROVIDED “AS IS” AND “AS AVAILABLE”, WITHOUT WARRANTIES OF ANY KIND, WHETHER EXPRESS OR IMPLIED, INCLUDING IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE, NON-INFRINGEMENT, OR THAT THE SERVICES WILL BE UNINTERRUPTED, ERROR-FREE OR WORK ON EVERY WEBSITE OR BROWSER VERSION. Some pages use technologies that cannot be inspected or recorded reliably. You use the Services at your own risk.</p>
+
+  <h2>17. Limitation of liability</h2>
+  <p>TO THE MAXIMUM EXTENT PERMITTED BY LAW, QA FASTTRACK WILL NOT BE LIABLE FOR INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY OR PUNITIVE DAMAGES, OR FOR LOSS OF PROFITS, REVENUE, DATA, GOODWILL OR BUSINESS INTERRUPTION ARISING FROM YOUR USE OF THE SERVICES. QA FASTTRACK’S TOTAL AGGREGATE LIABILITY FOR CLAIMS RELATED TO THE SERVICES WILL NOT EXCEED THE AMOUNT YOU PAID TO QA FASTTRACK FOR THE SERVICES IN THE TWELVE (12) MONTHS PRECEDING THE CLAIM, OR USD $100 IF NO AMOUNT WAS PAID. Nothing limits liability that cannot be limited by law.</p>
+
+  <h2>18. Indemnification</h2>
+  <p>You will defend, indemnify and hold harmless QA FastTrack and its affiliates, officers, directors, employees and agents from claims, damages, liabilities, costs and reasonable attorneys’ fees arising from (a) your Customer Content, (b) your use of the Services in violation of these Terms or applicable law, or (c) your testing or interaction with websites/systems without authorization. QA FastTrack will promptly notify you of the claim and may participate in the defense at its own expense.</p>
+
+  <h2>19. Term, termination and survival</h2>
+  <p>These Terms apply while you use the Services. You may stop using the Services at any time by cancelling your Account and/or uninstalling the Extension. We may suspend or terminate access if you violate these Terms, fail to pay, or if required for security, legal or operational reasons. Sections that by their nature should survive termination (including definitions, payment obligations, IP, confidentiality, disclaimers, limitation of liability, indemnification, governing law and general terms) will survive.</p>
+
+  <h2>20. Governing law and disputes</h2>
+  <p>These Terms are governed by the laws of the State of Maryland, USA, without regard to conflict-of-laws principles, unless your local consumer law requires otherwise. The parties will first attempt in good faith to resolve disputes informally by contacting <a href="mailto:support@qafasttrack.com">support@qafasttrack.com</a>. Any unresolved dispute will be brought exclusively in the state or federal courts located in Maryland, subject to applicable law. Nothing prevents either party from seeking injunctive relief to protect its intellectual property or security.</p>
+
+  <h2>21. General</h2>
+  <p><strong>Notices:</strong> legal notices to QA FastTrack must be sent to <a href="mailto:support@qafasttrack.com">support@qafasttrack.com</a> with “Legal Notice” in the subject; notices to you may be sent to your account email or posted in the Services. <strong>Assignment:</strong> you may not assign these Terms without our consent; we may assign in connection with a merger, acquisition or sale of assets. <strong>Severability/Waiver:</strong> if any provision is unenforceable, the remainder stays in effect; failure to enforce a provision is not a waiver. <strong>Force majeure:</strong> neither party is liable for delays caused by events beyond its reasonable control. <strong>Entire agreement:</strong> these Terms, the Privacy Policy, the DPA (where applicable) and any order/plan terms are the entire agreement regarding the Services. <strong>No third-party beneficiaries.</strong></p>
+
+  <h2>22. Contact</h2>
+  <p>Questions about these Terms? Contact QA FastTrack at <a href="mailto:support@qafasttrack.com">support@qafasttrack.com</a> or visit <a href="https://qafasttrack.com/" target="_blank" rel="noopener">qafasttrack.com</a>. Privacy requests: <a href="mailto:privacy@qafasttrack.com">privacy@qafasttrack.com</a>.</p>
+
+  <footer>
+    <p>QA FastTrack · Terms of Use · Version 1.1 · Effective December 30, 2026</p>
+    <p>See also: <a href="privacy-policy.html">Privacy Policy</a> · <a href="cookie-policy.html">Cookie Policy</a> · <a href="data-processing-addendum.html">DPA</a> · <a href="subprocessors.html">Subprocessors</a> · <a href="https://qafasttrack.com/">qafasttrack.com</a></p>
+  </footer>
+</main>
+</body>
+</html>

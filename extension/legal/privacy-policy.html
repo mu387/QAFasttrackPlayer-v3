@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>QA FastTrack Advanced Spy — Lite Privacy Policy</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 20px; background: #f8fafc; color: #0f172a;
+    font: 15px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  main { max-width: 900px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 32px; }
+  h1 { margin: 0 0 4px; font-size: 1.6rem; letter-spacing: -.02em; }
+  h2 { margin: 28px 0 10px; font-size: 1.08rem; color: #0f172a; }
+  h3 { margin: 18px 0 6px; font-size: .96rem; }
+  p, li { margin: 6px 0; }
+  .meta { color: #475569; font-size: .88rem; }
+  .summary { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 14px 16px; margin: 18px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; font-size: .9rem; }
+  th, td { border: 1px solid #e2e8f0; padding: 9px 10px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 700; }
+  code { background: #f1f5f9; border-radius: 4px; padding: 1px 5px; font-size: .88em; }
+  a { color: #0369a1; }
+  .note { color: #475569; font-size: .88rem; }
+  footer { margin-top: 28px; padding-top: 14px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: .85rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>QA FastTrack Privacy Policy</h1>
+  <p class="meta">Effective date: December 30, 2026 · Version 1.1 · Applies to the QA FastTrack website, client portal, QA FastTrack Local Player / runner, and the QA FastTrack Advanced Spy — Lite Chrome extension (Lite and Advanced/Enterprise builds), including Recorder Studio and the screen recorder.</p>
+
+  <div class="summary">
+    <strong>Summary:</strong> The extension is local-first. Page content, locators, recorded steps and screen recordings are processed in your browser and are not uploaded to QA FastTrack unless you explicitly save or export them. We do not sell your data, show ads, or use your data for advertising or creditworthiness.<br /><br />
+    <strong>Build variants:</strong> The <strong>Lite build</strong> does not declare or use the <code>debugger</code> permission and does not include closed-shadow capture. The <strong>Advanced/Enterprise build</strong> includes opt-in closed-shadow capture. Chrome requires <code>debugger</code> to be declared at install in that build because it cannot be requested at runtime; QA FastTrack does not attach the debugger until you accept the Closed-Shadow Capture Terms and click Enable.
+  </div>
+
+  <h2>1. Scope, controller and single purpose</h2>
+  <p>This policy explains how QA FastTrack (“QA FastTrack”, “we”, “us”) handles information in connection with the QA FastTrack website, client portal, desktop/local runner and browser extension (together, the “Services”). The browser extension’s single purpose is to help QA professionals inspect web elements, create stable locators and test steps, and optionally save that work to the QA FastTrack platform.</p>
+  <p><strong>Controller:</strong> QA FastTrack, Baltimore, Maryland, USA. <strong>Privacy contact:</strong> <a href="mailto:privacy@qafasttrack.com">privacy@qafasttrack.com</a>. For enterprise customers, our <a href="data-processing-addendum.html">Data Processing Addendum (DPA)</a> governs processing of Customer Content where QA FastTrack acts as a processor.</p>
+  <p>The Services do not cover third-party websites you choose to inspect or integrate with. Their own terms and privacy policies apply.</p>
+
+  <h2>2. Information we process</h2>
+  <table>
+    <thead>
+      <tr><th>Category</th><th>Examples</th><th>How it is handled</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Website and client portal data</strong></td>
+        <td>Name, email address, organization/client account details, role, project and test data, support requests, and authentication/session information.</td>
+        <td>Used to provide and secure the QA FastTrack client portal and platform, manage your account, and respond to support requests. Stored and processed by the QA FastTrack service.</td>
+      </tr>
+      <tr>
+        <td><strong>Cookies and local storage</strong></td>
+        <td>Session tokens, preferences, language/UI settings, and local drafts.</td>
+        <td>Used to keep you signed in, remember preferences, and operate portal/extension features. You can clear cookies/local storage through your browser; signing out may not clear all local data.</td>
+      </tr>
+      <tr>
+        <td><strong>Device and usage data</strong></td>
+        <td>IP address, browser/user-agent, timestamps, pages/features accessed, error/diagnostic logs.</td>
+        <td>Used for security, reliability, abuse prevention and aggregate usage understanding. Standard server logs may be kept for operations and security.</td>
+      </tr>
+      <tr>
+        <td><strong>Page content and capture data (extension/runner)</strong></td>
+        <td>DOM structure, element text and attributes, selectors/XPath/CSS, iframe and shadow DOM paths, form values you record, page URL/title of the tab you choose to inspect.</td>
+        <td>Processed locally in your browser. It is not sent to QA FastTrack unless you explicitly export it or click Save/Connect to send a component or test to QA FastTrack. Captures can be cleared in the Extension.</td>
+      </tr>
+      <tr>
+        <td><strong>Account, billing and licensing data</strong></td>
+        <td>Email address, password (sent to the API for authentication), verification code, authentication token, plan/license status, account role and billing profile details.</td>
+        <td>Sent over HTTPS to the QA FastTrack API (currently <code>https://beta-api.qafasttrack.com/api</code>) to create or sign in to your account, verify your email, check licensing and process plans. Passwords are not stored in plaintext by the Extension. Payments are processed by a third-party payment provider; we do not store full card details.</td>
+      </tr>
+      <tr>
+        <td><strong>Saved components, tests and metadata</strong></td>
+        <td>Project/page/feature selections, component and test steps, locator data and dataset values you choose to save.</td>
+        <td>Sent to the QA FastTrack API only when you click Save or Connect. Standard server logs may be kept by the QA FastTrack service for security and operations.</td>
+      </tr>
+      <tr>
+        <td><strong>Local preferences, drafts and consent</strong></td>
+        <td>Collapsed-section state, recorder drafts, account/license token, and your closed-shadow consent record (version and timestamp).</td>
+        <td>Stored locally in <code>chrome.storage.local</code> on your browser profile. Consent records are used to honor your choice; they are not sent to third parties.</td>
+      </tr>
+      <tr>
+        <td><strong>Screen recordings</strong></td>
+        <td>Tab or screen video, optional microphone audio, pointer effects configured by you.</td>
+        <td>Captured only when you click Start. The file is saved directly to your computer’s Downloads folder. The Extension does not upload the recording to QA FastTrack.</td>
+      </tr>
+      <tr>
+        <td><strong>Closed-shadow debugger data (opt-in)</strong></td>
+        <td>DOM tree of the tab you explicitly select, used to register closed shadow roots so locators can be generated.</td>
+        <td>Read locally while the debugger is attached for the scan. The debugger detaches automatically when the scan finishes. No page content is uploaded as part of closed-shadow capture.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>3. Chrome extension permissions and why they are needed</h2>
+  <table>
+    <thead>
+      <tr><th>Permission</th><th>Purpose</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>host_permissions: &lt;all_urls&gt;</code></td><td>Lets the Extension inject its bundled spy/recorder scripts into pages you choose to inspect. QA testing can target any website, so a broad host match is required. Page content is processed locally and is not uploaded unless you explicitly save/export it.</td></tr>
+      <tr><td><code>scripting</code></td><td>Injects the Extension’s bundled spy, locator and recorder scripts into frames/shadow roots of the selected tab.</td></tr>
+      <tr><td><code>sidePanel</code></td><td>Displays the Extension UI in Chrome’s side panel.</td></tr>
+      <tr><td><code>storage</code></td><td>Stores local preferences, drafts, account/license tokens and your closed-shadow consent record.</td></tr>
+      <tr><td><code>tabs</code></td><td>Identifies the active tab and its URL/title so spy, recorder and replay target the correct page.</td></tr>
+      <tr><td><code>activeTab</code></td><td>Provides temporary access to the active tab when you invoke an Extension action.</td></tr>
+      <tr><td><code>clipboardWrite</code></td><td>Copies locators, Page Objects or code only when you click a copy button.</td></tr>
+      <tr><td><code>tabCapture</code></td><td>Captures the current tab for the screen recorder only after you click Start; the recording is saved locally.</td></tr>
+      <tr><td><code>debugger</code> (Advanced/Enterprise build only; opt-in feature)</td><td>The Lite build does not request this permission. In the Advanced/Enterprise build, Chrome does not allow <code>debugger</code> to be requested at runtime, so it is declared in the manifest and appears in Chrome’s install warning. <strong>The Extension does not attach the debugger on install, on Start Spy/Recorder, or on page load.</strong> It is used solely for closed-shadow capture, only after you check the consent box and click <strong>Enable closed-shadow capture</strong>. Chrome displays a debugging notice while the scan runs; the debugger detaches automatically when scanning finishes. You can disable closed-shadow capture and clear consent at any time in the Extension; to remove the permission itself, disable or uninstall the Extension in Chrome.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>4. Closed-shadow capture and your consent</h2>
+  <p>Some websites create closed shadow roots that cannot be read through normal page JavaScript. The Lite build does not include closed-shadow capture and does not request the <code>debugger</code> permission. In the Advanced/Enterprise build, closed-shadow capture is an opt-in feature:</p>
+  <ul>
+    <li>Is off by default and is not activated when you start Spy or Recorder, or when a page loads.</li>
+    <li>Requires you to check the consent box and click <strong>Enable closed-shadow capture</strong> for a specific tab.</li>
+    <li>Uses Chrome’s <code>debugger</code> permission, which Chrome requires to be declared at install because it cannot be requested at runtime.</li>
+    <li>Attaches Chrome’s debugger only for the duration of the scan and detaches automatically afterward.</li>
+    <li>Processes the DOM tree locally and does not upload page content to QA FastTrack.</li>
+  </ul>
+  <p>You should use closed-shadow capture only on sites you are authorized to test. You can turn it off with the <strong>Disable closed-shadow capture</strong> button or by unchecking consent in the Extension, which clears the stored consent record. Because Chrome treats <code>debugger</code> as an install-time permission, removing the permission itself requires disabling or uninstalling the Extension in Chrome.</p>
+
+  <h2>5. How we use information and our lawful bases</h2>
+  <p>We use personal information only as needed to provide, secure and improve the Services, including to:</p>
+  <ul>
+    <li>Create and manage accounts, authenticate users, verify emails and enforce licensing/plan limits;</li>
+    <li>Provide the QA FastTrack platform, client portal, Local Player/runner, extension features and support;</li>
+    <li>Process payments, subscriptions, trials and refunds through our payment processor;</li>
+    <li>Operate, maintain, monitor and improve the Services, including troubleshooting, security monitoring and aggregate usage understanding;</li>
+    <li>Send service, security, billing and account notifications, and — where permitted — product updates or marketing communications you can opt out of;</li>
+    <li>Detect, investigate and prevent fraud, abuse, unauthorized access or violations of our terms; and</li>
+    <li>Comply with legal obligations and respond to lawful requests.</li>
+  </ul>
+  <p>Where required by law (including UK/EEA law), we rely on the following lawful bases: <strong>contract</strong> (providing the Services you request), <strong>legitimate interests</strong> (operating, securing and improving the Services, consistent with your rights), <strong>consent</strong> (where we ask for it, including closed-shadow debugger consent and optional marketing), and <strong>legal obligation</strong> (tax, accounting, security and lawful requests). You may withdraw consent at any time without affecting prior lawful processing.</p>
+
+  <h2>6. Cookies and similar technologies</h2>
+  <p>We use cookies and local browser storage for authentication/session management, security, preferences and essential functionality. We do not use advertising cookies or sell data for advertising. The extension uses <code>chrome.storage.local</code> for drafts, preferences, tokens and consent records rather than website cookies. See our <a href="cookie-policy.html">Cookie Policy</a> for categories, controls and retention details.</p>
+
+  <h2>7. How we share information and subprocessors</h2>
+  <p>We do <strong>not</strong> sell personal information, and we do not share it for cross-context behavioral advertising, retargeting or creditworthiness purposes. We share information only:</p>
+  <ul>
+    <li>With our service providers/subprocessors that host the platform, store files, deliver transactional email, provide realtime notifications, or process payments;</li>
+    <li>When you explicitly save, sync or export data to QA FastTrack or integrate with a third-party service;</li>
+    <li>Within our organization and with professional advisers under confidentiality obligations;</li>
+    <li>When required by law, regulation, legal process, or to protect the rights, safety and security of QA FastTrack or its users;</li>
+    <li>In connection with a merger, acquisition, financing or sale of assets, subject to appropriate confidentiality protections.</li>
+  </ul>
+  <p>Our current subprocessors are listed at <a href="subprocessors.html">subprocessors.html</a>. Enterprise customers may enter into our <a href="data-processing-addendum.html">Data Processing Addendum (DPA)</a>, which governs processing on their behalf.</p>
+  <p class="note">We do not allow humans to read page content or captured data unless you explicitly request support that requires it, or as required for security, legal or abuse-prevention reasons.</p>
+
+  <h2>8. Chrome Web Store Limited Use</h2>
+  <p>The Extension’s use of information received from Chrome APIs and Google APIs complies with the Chrome Web Store User Data Policy, including the Limited Use requirements. We use such information only to provide the Extension’s single purpose and features described in this policy. We do not use or transfer it for purposes unrelated to the Extension, for advertising, or in a way that would violate the Limited Use requirements. All Extension code is bundled in the package; the Extension does not execute remote code.</p>
+
+  <h2>9. Data retention and deletion</h2>
+  <ul>
+    <li><strong>Local extension/runner data:</strong> captures, drafts, preferences, consent and tokens remain in your browser/profile until you clear them, clear extension data, or uninstall the Extension.</li>
+    <li><strong>Account and licensing data:</strong> retained while your QA FastTrack / Spy Lite account is active and for as long as needed for licensing, security, dispute resolution and legal/tax obligations. We generally aim to respond to verified deletion requests within <strong>30 days</strong>, subject to legal retention requirements.</li>
+    <li><strong>Server logs and security records:</strong> retained for a limited period appropriate to security, abuse prevention and operations (generally up to 12 months unless a longer period is required for an investigation or legal obligation).</li>
+    <li><strong>Recordings/exports:</strong> saved only to the location you choose on your computer; we do not retain copies unless you explicitly upload them to the Services.</li>
+    <li><strong>Consent:</strong> you can withdraw closed-shadow consent at any time by clicking <strong>Disable closed-shadow capture</strong> or unchecking consent in the Extension, or by clearing extension data. Withdrawal does not affect prior processing.</li>
+  </ul>
+
+  <h2>10. Security</h2>
+  <p>We maintain commercially reasonable technical and organizational safeguards designed to protect personal information, including HTTPS/TLS for API communications, access controls, least-privilege permission design, consent-gated privileged features, logging and vendor management. The extension attaches the debugger only after explicit consent and a user click, and detaches after the scan. No method of transmission or storage is completely secure; you are responsible for using the Services only on systems and data you are authorized to inspect, and for avoiding recording secrets or sensitive personal data.</p>
+
+  <h2>11. International transfers</h2>
+  <p>QA FastTrack and our service providers may process personal information in the United States and other countries where we or they operate. Where required for transfers from the UK, EEA or Switzerland, we rely on appropriate safeguards such as the European Commission’s Standard Contractual Clauses and the UK International Data Transfer Addendum, together with supplementary measures where appropriate. Contact us for details of the safeguards used for a specific transfer.</p>
+
+  <h2>12. Your privacy rights and choices</h2>
+  <p>Subject to applicable law, you may have the right to: access your personal information; correct inaccurate or incomplete data; request deletion; restrict or object to processing; request data portability; withdraw consent; opt out of marketing communications; and lodge a complaint with your local data protection authority. You will not be discriminated against for exercising these rights.</p>
+  <p>To exercise your rights, email <a href="mailto:privacy@qafasttrack.com">privacy@qafasttrack.com</a>. We may verify your identity before acting on a request. We aim to respond within 30 days (or 45 days where permitted for California requests) and will tell you if we need more time. You may use an authorized agent where permitted by law. Marketing emails include an unsubscribe link; service/security/billing messages are not marketing.</p>
+
+  <h2>13. Children’s privacy</h2>
+  <p>The Services are intended for QA professionals and are not directed to children under 13 (or the minimum age required in your jurisdiction). We do not knowingly collect personal information from children. If you believe a child provided personal information, contact us and we will delete it.</p>
+
+  <h2>14. Changes to this policy</h2>
+  <p>We may update this policy as the Services evolve. We will update the effective date and version at the top of this page and, for material changes, provide notice in the Services or on the QA FastTrack website before the change takes effect where required by law. Continued use after the effective date constitutes acceptance to the extent permitted by law.</p>
+
+  <h2>15. Contact</h2>
+  <p>Questions about this policy or your data? Contact QA FastTrack’s privacy contact at <a href="mailto:privacy@qafasttrack.com">privacy@qafasttrack.com</a> or visit <a href="https://qafasttrack.com/" target="_blank" rel="noopener">qafasttrack.com</a>. For security or legal notices, use the same address with “Legal” or “Security” in the subject line.</p>
+
+  <h2>Appendix A — UK, EEA and Swiss data subjects</h2>
+  <p>If you are in the UK, EEA or Switzerland, QA FastTrack acts as the controller for account, website and marketing data and generally as a processor for Customer Content submitted to the Services (with the customer as controller). Our lawful bases are described in Section 5. You have the rights described in Section 12, including access, rectification, erasure, restriction, objection, portability, withdrawal of consent and the right to complain to your supervisory authority. We do not make decisions based solely on automated processing that produce legal or similarly significant effects. International transfers rely on the safeguards in Section 11.</p>
+
+  <h2>Appendix B — California privacy notice (CCPA/CPRA)</h2>
+  <p>In the preceding 12 months, we may have collected the following categories of personal information: identifiers (name, email, IP address, account ID); commercial information (plan, billing and transaction records); internet/network activity (usage, logs, device/browser data); professional/employment information (company, role); and inferences drawn from the above for service improvement. We collect these from you, your organization, your browser/device, and our service providers.</p>
+  <p>We use these categories for the business purposes described in Section 5. We disclose them to service providers/subprocessors for business purposes (hosting, payments, email, realtime notifications, security) and as required by law. <strong>We do not “sell” personal information and do not “share” it for cross-context behavioral advertising as defined by the CPRA.</strong> We do not knowingly sell or share the personal information of consumers under 16.</p>
+  <p>California residents have the right to know, access, correct, delete, and obtain a copy of personal information; to opt out of sale/share (not applicable because we do not sell/share); to limit use of sensitive personal information (we do not collect sensitive PI for inferring characteristics); and to be free from discrimination for exercising these rights. Submit requests to <a href="mailto:privacy@qafasttrack.com">privacy@qafasttrack.com</a>. You may use an authorized agent with written permission. We will verify your request using account/email information.</p>
+
+  <footer>
+    <p>QA FastTrack · Privacy Policy · Version 1.1 · Effective December 30, 2026</p>
+    <p>See also: <a href="terms-of-use.html">Terms of Use</a> · <a href="cookie-policy.html">Cookie Policy</a> · <a href="data-processing-addendum.html">DPA</a> · <a href="subprocessors.html">Subprocessors</a> · <a href="https://qafasttrack.com/">qafasttrack.com</a></p>
+  </footer>
+</main>
+</body>
+</html>

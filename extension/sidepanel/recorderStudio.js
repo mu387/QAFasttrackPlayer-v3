@@ -26,6 +26,8 @@
         stateLabel: $('recStateLabel'),
         recordToggleBtn: $('recRecordToggleBtn'),
         pauseBtn: $('recPauseBtn'),
+        reviewOnAddToggle: $('recReviewOnAddToggle'),
+        showStepDetailsToggle: $('recShowStepDetailsToggle'),
         clearStepsBtn: $('recClearStepsBtn'),
         downloadBtn: $('recDownloadBtn'),
         stepCount: $('recStepCount'),
@@ -39,8 +41,10 @@
         stepsScroll: $('recStepsScroll'),
         stepsEmpty: $('recStepsEmpty'),
         stepSearch: $('recStepSearch'),
+        scanPageBtn: $('recScanPageBtn'),
         addStepBtn: $('recAddStepBtn'),
         inspector: $('recInspector'),
+        inspBody: document.querySelector('#recInspector .rec-insp-body'),
         inspectorTitle: $('recInspectorTitle'),
         inspectorSubtitle: $('recInspectorSubtitle'),
         stepStatusBadge: $('recStepStatusBadge'),
@@ -63,6 +67,7 @@
         primaryType: $('recPrimaryType'),
         primaryMatch: $('recPrimaryMatch'),
         primaryReason: $('recPrimaryReason'),
+        primaryLocatorBox: $('recPrimaryLocatorBox'),
         primaryLocatorInput: $('recPrimaryLocatorInput'),
         copyLocatorBtn: $('recCopyLocatorBtn'),
         verifyLocatorBtn: $('recVerifyLocatorBtn'),
@@ -70,6 +75,7 @@
         replayLocatorBtn: $('recReplayLocatorBtn'),
         locatorFeedback: $('recLocatorFeedback'),
         alternativesCard: $('recAlternativesCard'),
+        altCount: $('recAltCount'),
         altList: $('recAltList'),
         evidenceCard: $('recEvidenceCard'),
         evidenceTarget: $('recEvidenceTarget'),
@@ -78,6 +84,23 @@
         evidenceContext: $('recEvidenceContext'),
         replayBanner: $('recReplayBanner'),
         replayBannerText: $('recReplayBannerText'),
+        reviewOverlay: $('recLocatorReview'),
+        reviewDesc: $('recReviewDesc'),
+        reviewList: $('recReviewList'),
+        reviewCloseBtn: $('recReviewCloseBtn'),
+        reviewCancelBtn: $('recReviewCancelBtn'),
+        reviewAddBtn: $('recReviewAddBtn'),
+        scanModal: $('recScanModal'),
+        scanSummary: $('recScanSummary'),
+        scanList: $('recScanList'),
+        scanIncludeLinks: $('recScanIncludeLinks'),
+        scanFormsOnly: $('recScanFormsOnly'),
+        scanSkipExisting: $('recScanSkipExisting'),
+        scanCloseBtn: $('recScanCloseBtn'),
+        scanCancelBtn: $('recScanCancelBtn'),
+        scanAddBtn: $('recScanAddBtn'),
+        scanSelectAllBtn: $('recScanSelectAllBtn'),
+        scanSelectNoneBtn: $('recScanSelectNoneBtn'),
         saveStepBtn: $('recSaveStepBtn'),
         replayStepBtn: $('recReplayStepBtn'),
         deleteStepBtn: $('recDeleteStepBtn'),
@@ -135,6 +158,13 @@
         componentId: null,
         saving: false,
         lastSaveResult: null,
+        reviewOnAdd: false,
+        showStepDetails: false,
+        expandedSection: null,
+        pendingSaveGate: null,
+        scanCandidates: [],
+        scanSelection: new Set(),
+        scanVisibleIndices: [],
     };
 
     const mapper = () => window.qaRecorderMapper || null;
@@ -280,6 +310,14 @@
         out.expected_output = String(out.expected_output || '');
         out.xpath = String(out.xpath || '');
         out.locatorKind = String(out.locatorKind || '');
+        out.locatorScore = Number(out.locatorScore) || 0;
+        out.locatorUnique = out.locatorUnique === true;
+        out.locatorMatchCount = Number(out.locatorMatchCount) || 0;
+        out.locatorType = String(out.locatorType || '');
+        out.locatorReason = String(out.locatorReason || '');
+        out.locatorFallback = out.locatorFallback === true || /fallback/i.test(out.locatorReason);
+        out.locatorEdited = out.locatorEdited === true;
+        out.locatorVerified = out.locatorVerified === true;
         out.value = out.value == null ? '' : String(out.value);
         out.alternatives = Array.isArray(out.alternatives) ? out.alternatives : [];
         out.before_step = Array.isArray(out.before_step) ? out.before_step.map(String) : [];
@@ -369,6 +407,53 @@
         return 60;
     };
 
+    const locatorFallbackOf = step => !!(step && (step.locatorFallback === true || /fallback/i.test(String(step.locatorReason || ''))));
+
+    const locatorGradeForStep = step => {
+        const fallback = locatorFallbackOf(step);
+        const score = fallback ? Math.max(0, Number(step && step.locatorScore) || 0) : stepScore(step);
+        const editedUnverified = !!(step && step.locatorEdited === true && step.locatorVerified !== true);
+        const matches = Number(step && step.locatorMatchCount) || 0;
+        const weak = fallback || score < 65 || matches > 1 || editedUnverified;
+        const level = fallback || score < 45 ? 'rec-bad' : weak ? 'rec-warn' : 'rec-good';
+        return { score, grade: scoreLabel(score), fallback, editedUnverified, matches, weak, level };
+    };
+
+    const locatorSummaryText = step => {
+        const grade = locatorGradeForStep(step);
+        const bits = [`${grade.grade}${grade.score ? ' ' + grade.score : ''}`];
+        if (grade.fallback) bits.push('fallback');
+        else if (grade.matches > 1) bits.push(`${grade.matches} matches`);
+        else if (step && step.locatorUnique === true) bits.push('unique');
+        else bits.push('not verified');
+        if (grade.editedUnverified) bits.push('edited · verify');
+        const altCount = Array.isArray(step && step.alternatives)
+            ? step.alternatives.filter(alt => alt && alt.selector).length
+            : 0;
+        if (altCount) bits.push(`${altCount} alt${altCount === 1 ? '' : 's'}`);
+        return bits.join(' · ');
+    };
+
+    const locatorGateIssuesForStep = step => {
+        const issues = [];
+        if (!step || !String(step.xpath || '').trim()) return issues;
+        const grade = locatorGradeForStep(step);
+        if (grade.fallback) issues.push('fallback locator');
+        if (!grade.fallback && grade.score < 65) issues.push(`${grade.grade}${grade.score ? ' (' + grade.score + ')' : ''}`);
+        if (grade.matches > 1) issues.push(`${grade.matches} matches`);
+        if (grade.editedUnverified) issues.push('edited locator not verified');
+        return issues;
+    };
+
+    const collectLocatorGateIssues = () => {
+        const out = [];
+        rec.steps.forEach((step, index) => {
+            const issues = locatorGateIssuesForStep(step);
+            if (issues.length) out.push({ step, index, issues });
+        });
+        return out;
+    };
+
     const valueForDisplay = step => {
         const value = String((step && step.value) || '');
         if (!value) return '';
@@ -399,6 +484,7 @@
 
     const touchStep = (step, options) => {
         const opts = options || {};
+        rec.pendingSaveGate = null;
         const validation = applyValidation(step);
         if (!validation.ok) {
             step.recorderStatus = 'needs';
@@ -784,6 +870,8 @@
             rec.ingestedIds = new Set(rec.steps.map(step => step.rawId || step.id).filter(Boolean));
             rec.projectId = Number(draft.projectId) || savedProjectId || null;
             rec.componentId = Number(draft.componentId) || null;
+            rec.reviewOnAdd = draft.reviewOnAdd === true;
+            rec.showStepDetails = draft.showStepDetails === true;
             restored = true;
             clearSaveResult();
         }
@@ -795,9 +883,13 @@
             ui.featureInput.value = '';
             rec.projectId = savedProjectId || null;
             rec.componentId = null;
+            rec.reviewOnAdd = false;
+            rec.showStepDetails = false;
             clearSaveResult();
             setSaveState('Draft not saved', 'unsaved');
         }
+        if (ui.reviewOnAddToggle) ui.reviewOnAddToggle.checked = rec.reviewOnAdd === true;
+        if (ui.showStepDetailsToggle) ui.showStepDetailsToggle.checked = rec.showStepDetails === true;
         if (!rec.projects.some(project => Number(project.id) === Number(rec.projectId))) {
             rec.projectId = rec.projects[0] ? Number(rec.projects[0].id) : null;
         }
@@ -821,6 +913,8 @@
                 componentName: derivedComponentName(),
                 page: ui.pageInput.value.trim(),
                 feature: ui.featureInput.value.trim(),
+                reviewOnAdd: rec.reviewOnAdd === true,
+                showStepDetails: rec.showStepDetails === true,
                 steps: rec.steps,
                 updatedAt: Date.now(),
             };
@@ -1041,6 +1135,7 @@
         ui.stateBadge.className = cls;
         ui.stateLabel.textContent = rec.active ? (rec.paused ? 'Paused' : 'Recording') : 'Idle';
         ui.recordToggleBtn.textContent = rec.active ? '■ Stop' : '● Start recording';
+        if (ui.scanPageBtn) ui.scanPageBtn.disabled = !!rec.active;
         ui.pauseBtn.disabled = !rec.active;
         ui.pauseBtn.textContent = rec.paused ? '▶ Resume' : '⏸ Pause';
     };
@@ -1054,9 +1149,16 @@
     };
 
     const buildStepRow = (step, index) => {
+        const showDetails = rec.showStepDetails === true;
         const row = document.createElement('div');
-        row.className = `rec-step-row${rec.selectedId === step.id ? ' selected' : ''}`;
+        row.className = `rec-step-row${rec.selectedId === step.id ? ' selected' : ''}${showDetails ? '' : ' rec-slim'}`;
         row.dataset.stepId = step.id;
+        const grade = locatorGradeForStep(step);
+        if (!showDetails && String(step.xpath || '').trim()) {
+            if (grade.fallback || grade.score < 45) row.classList.add('rec-loc-bad');
+            else if (grade.weak) row.classList.add('rec-loc-weak');
+            row.title = `${step.description || 'Step'} · ${locatorSummaryText(step)}`;
+        }
 
         const num = document.createElement('div');
         num.className = 'rec-step-num';
@@ -1070,21 +1172,32 @@
         desc.textContent = step.description || '(no description)';
         main.appendChild(desc);
 
-        const meta = document.createElement('div');
-        meta.className = 'rec-step-meta';
-        meta.appendChild(buildChip('rec-key', step.keywordName || step.rawAction || 'step'));
-        if (step.value) meta.appendChild(buildChip('rec-value', valueForDisplay(step)));
-        if (Array.isArray(step.before_step) && step.before_step.length) {
-            meta.appendChild(buildChip('rec-ctx', `before: ${shortText(step.before_step[0], 34)}`));
+        if (showDetails) {
+            const meta = document.createElement('div');
+            meta.className = 'rec-step-meta';
+            meta.appendChild(buildChip('rec-key', step.keywordName || step.rawAction || 'step'));
+            if (step.value) meta.appendChild(buildChip('rec-value', valueForDisplay(step)));
+            if (Array.isArray(step.before_step) && step.before_step.length) {
+                meta.appendChild(buildChip('rec-ctx', `before: ${shortText(step.before_step[0], 34)}`));
+            }
+            if (Array.isArray(step.after_step) && step.after_step.length) {
+                meta.appendChild(buildChip('rec-ctx', `after: ${shortText(step.after_step[0], 34)}`));
+            }
+            if (step.xpath) meta.appendChild(buildChip('rec-loc', step.xpath));
+            if (String(step.xpath || '').trim()) {
+                let scoreText = grade.score ? `${grade.grade} ${grade.score}` : grade.grade;
+                if (grade.fallback) scoreText = grade.score ? `${grade.grade} ${grade.score} · fallback` : 'No score · fallback';
+                else if (grade.editedUnverified) scoreText += ' · verify';
+                else if (grade.matches > 1) scoreText += ` · ${grade.matches} matches`;
+                const scoreChip = buildChip(`rec-score-chip ${grade.level}`, scoreText);
+                scoreChip.title = `${locatorSummaryText(step)} · ${typeLabel(step.locatorType || step.locatorKind || locatorKindFor(step.xpath))}`;
+                meta.appendChild(scoreChip);
+            }
+            if (Array.isArray(step.recorderErrors) && step.recorderErrors.length) {
+                meta.appendChild(buildChip('rec-err', `${step.recorderErrors.length} issue${step.recorderErrors.length === 1 ? '' : 's'}`));
+            }
+            main.appendChild(meta);
         }
-        if (Array.isArray(step.after_step) && step.after_step.length) {
-            meta.appendChild(buildChip('rec-ctx', `after: ${shortText(step.after_step[0], 34)}`));
-        }
-        if (step.xpath) meta.appendChild(buildChip('rec-loc', step.xpath));
-        if (Array.isArray(step.recorderErrors) && step.recorderErrors.length) {
-            meta.appendChild(buildChip('rec-err', `${step.recorderErrors.length} issue${step.recorderErrors.length === 1 ? '' : 's'}`));
-        }
-        main.appendChild(meta);
 
         const right = document.createElement('div');
         right.className = 'rec-step-right';
@@ -1256,8 +1369,11 @@
         }
         if (description) step.description = String(description).slice(0, 255);
         step.rawId = raw.id;
+        step.locatorFallback = raw.locatorFallback === true || locatorFallbackOf(step);
         applyValidation(step);
-        step.recorderStatus = Array.isArray(step.recorderErrors) && step.recorderErrors.length ? 'needs' : 'ready';
+        step.recorderStatus = Array.isArray(step.recorderErrors) && step.recorderErrors.length
+            ? 'needs'
+            : step.locatorFallback ? 'needs' : 'ready';
         const index = Math.min(Math.max(0, Number.isInteger(insertIndex) ? insertIndex : rec.steps.length), rec.steps.length);
         rec.steps.splice(index, 0, step);
         rec.ingestedIds.add(step.id);
@@ -1266,7 +1382,484 @@
         updateStats();
         selectStep(step.id);
         persistDraft();
-        showReplayBanner(true, `${note || 'Added step'} · ${step.description}`);
+        const summary = locatorSummaryText(step);
+        const weak = locatorGradeForStep(step).weak;
+        if (step.locatorFallback) {
+            showReplayBanner(false, `${note || 'Added step'} · ${step.description} · LOCATOR FALLBACK — ${summary}`);
+        } else {
+            showReplayBanner(true, `${note || 'Added step'} · ${step.description} · ${summary}`);
+        }
+        requestAnimationFrame(() => {
+            // Keep the inspector at the top (description/action/keyword/value fields) for normal
+            // steps; only scroll to the locator card when it actually needs attention.
+            if (!weak) return;
+            rec.expandedSection = 'locator';
+            applyInspectorAccordion();
+            if (ui.primaryLocatorBox) {
+                try { ui.primaryLocatorBox.scrollIntoView({ block: 'nearest' }); } catch (_) {}
+                ui.primaryLocatorBox.classList.remove('rec-attention');
+                void ui.primaryLocatorBox.offsetWidth;
+                ui.primaryLocatorBox.classList.add('rec-attention');
+                setTimeout(() => {
+                    try { ui.primaryLocatorBox.classList.remove('rec-attention'); } catch (_) {}
+                }, 1600);
+            }
+            if (ui.primaryLocatorInput) {
+                try { ui.primaryLocatorInput.focus({ preventScroll: true }); } catch (_) {}
+            }
+            if (step.locatorFallback) {
+                setLocatorFeedback('Locator generator fallback — verify or edit the locator before saving.', 'bad');
+            } else {
+                setLocatorFeedback('Review this locator before saving.', 'bad');
+            }
+        });
+    };
+
+    let pendingLocatorReview = null;
+
+    const closeLocatorReview = () => {
+        pendingLocatorReview = null;
+        if (ui.reviewOverlay) ui.reviewOverlay.hidden = true;
+    };
+
+    const reviewCandidatesForRaw = raw => {
+        const source = raw || {};
+        const list = [];
+        const seen = new Set();
+        const add = (selector, type, score, unique, matchCount, reason, fallback) => {
+            const text = String(selector || '').trim();
+            if (!text || seen.has(text)) return;
+            seen.add(text);
+            const numericScore = Number(score) || 0;
+            list.push({
+                selector: text,
+                type: String(type || locatorKindFor(text)),
+                score: numericScore || stepScore({ xpath: text, locatorScore: 0 }),
+                unique: unique === true || Number(matchCount) === 1,
+                matchCount: Number(matchCount) || 0,
+                reason: String(reason || ''),
+                fallback: fallback === true,
+            });
+        };
+        add(source.locator, source.locatorType || source.locatorKind, source.locatorScore,
+            source.locatorUnique, source.locatorMatchCount, source.locatorReason,
+            source.locatorFallback === true || /fallback/i.test(String(source.locatorReason || '')));
+        (source.alternatives || []).forEach(alt => {
+            if (!alt || !alt.selector) return;
+            add(alt.selector, alt.type, alt.score, alt.unique, alt.matchCount, alt.reason, alt.fallback === true);
+        });
+        return list;
+    };
+
+    const openLocatorReview = request => {
+        const raw = request && request.raw;
+        if (!raw) return;
+        const candidates = reviewCandidatesForRaw(raw);
+        if (!candidates.length) {
+            insertDroppedStep(raw, request.insertIndex, request.description, request.note);
+            return;
+        }
+        pendingLocatorReview = {
+            raw,
+            insertIndex: request.insertIndex,
+            description: request.description,
+            note: request.note,
+            candidates,
+        };
+        if (ui.reviewDesc) {
+            const fallback = candidates[0].fallback;
+            const altNote = candidates.length > 1
+                ? `${candidates.length} suggestions; top score is preselected.`
+                : 'No alternatives found.';
+            ui.reviewDesc.textContent = `${request.description || 'Step'} · ${fallback ? 'Locator generator fallback — review carefully.' : 'Pick the locator to attach.'} ${altNote}`;
+        }
+        if (ui.reviewList) {
+            ui.reviewList.innerHTML = '';
+            candidates.forEach((item, index) => {
+                const label = document.createElement('label');
+                label.className = `rec-review-option${index === 0 ? ' selected' : ''}`;
+                const radio = document.createElement('input');
+                radio.type = 'radio';
+                radio.name = 'recLocatorReviewChoice';
+                radio.value = String(index);
+                radio.checked = index === 0;
+                radio.addEventListener('change', () => {
+                    Array.from(ui.reviewList.querySelectorAll('.rec-review-option')).forEach(el => {
+                        el.classList.toggle('selected', el === label);
+                    });
+                });
+                const body = document.createElement('div');
+                const code = document.createElement('div');
+                code.className = 'rec-alt-code';
+                code.textContent = item.selector;
+                const meta = document.createElement('div');
+                meta.className = 'rec-alt-meta';
+                const type = document.createElement('span');
+                type.textContent = typeLabel(item.type);
+                const score = document.createElement('span');
+                score.textContent = item.score ? `${item.score}/100 · ${scoreLabel(item.score)}` : 'No score';
+                const matches = document.createElement('span');
+                matches.textContent = item.fallback
+                    ? 'fallback'
+                    : item.matchCount > 1 ? `${item.matchCount} matches` : (item.unique ? 'unique' : 'not verified');
+                meta.append(type, score, matches);
+                body.append(code, meta);
+                label.append(radio, body);
+                ui.reviewList.appendChild(label);
+            });
+        }
+        if (ui.reviewOverlay) ui.reviewOverlay.hidden = false;
+        if (ui.reviewAddBtn) {
+            try { ui.reviewAddBtn.focus(); } catch (_) {}
+        }
+    };
+
+    const confirmLocatorReview = () => {
+        const pending = pendingLocatorReview;
+        if (!pending) return;
+        const selected = ui.reviewList
+            ? ui.reviewList.querySelector('input[name="recLocatorReviewChoice"]:checked')
+            : null;
+        const idx = selected ? Number(selected.value) : 0;
+        const chosen = pending.candidates[Math.max(0, Math.min(idx, pending.candidates.length - 1))];
+        const raw = pending.raw;
+        if (chosen && chosen.selector && chosen.selector !== String(raw.locator || '').trim()) {
+            const old = {
+                selector: String(raw.locator || '').trim(),
+                type: raw.locatorType || raw.locatorKind || locatorKindFor(raw.locator),
+                score: Number(raw.locatorScore) || 0,
+                unique: raw.locatorUnique === true,
+                matchCount: Number(raw.locatorMatchCount) || 0,
+                reason: raw.locatorReason || 'previous locator',
+                fallback: raw.locatorFallback === true,
+            };
+            raw.locator = chosen.selector;
+            raw.locatorKind = locatorKindFor(chosen.selector);
+            raw.locatorType = chosen.type;
+            raw.locatorScore = chosen.score;
+            raw.locatorUnique = chosen.unique;
+            raw.locatorMatchCount = chosen.matchCount;
+            raw.locatorReason = chosen.reason || 'selected before add';
+            raw.locatorFallback = chosen.fallback === true;
+            const alternatives = pending.candidates
+                .filter((item, index) => index !== idx)
+                .map(item => ({
+                    selector: item.selector,
+                    type: item.type,
+                    score: item.score,
+                    unique: item.unique,
+                    matchCount: item.matchCount,
+                    reason: item.reason,
+                    fallback: item.fallback,
+                }));
+            if (old.selector) alternatives.unshift(old);
+            raw.alternatives = alternatives.slice(0, 8);
+        }
+        const { insertIndex, description, note } = pending;
+        closeLocatorReview();
+        insertDroppedStep(raw, insertIndex, description, note);
+    };
+
+    const queueStepFromPage = async (raw, insertIndex, description, note) => {
+        if (!raw) return;
+        const fallback = raw.locatorFallback === true || /fallback/i.test(String(raw.locatorReason || ''));
+        if (rec.reviewOnAdd || fallback) {
+            openLocatorReview({ raw, insertIndex, description, note });
+            return;
+        }
+        await insertDroppedStep(raw, insertIndex, description, note);
+    };
+
+    // ---------- page scanner auto-add ----------
+
+    const scanOptionState = () => ({
+        includeLinks: !!(ui.scanIncludeLinks && ui.scanIncludeLinks.checked),
+        formsOnly: !!(ui.scanFormsOnly && ui.scanFormsOnly.checked),
+        skipExisting: !ui.scanSkipExisting || ui.scanSkipExisting.checked,
+    });
+
+    const closeScanModal = () => {
+        if (ui.scanModal) ui.scanModal.hidden = true;
+    };
+
+    const updateScanSummaryText = () => {
+        if (!ui.scanSummary) return;
+        const selectedCount = rec.scanVisibleIndices.filter(idx => rec.scanSelection.has(idx)).length;
+        const skippedCount = rec.scanCandidates.length - rec.scanVisibleIndices.length;
+        ui.scanSummary.textContent = rec.scanCandidates.length
+            ? `Found ${rec.scanVisibleIndices.length} interactable${rec.scanVisibleIndices.length === 1 ? '' : 's'} · ${selectedCount} selected${skippedCount > 0 ? ` · ${skippedCount} skipped` : ''}.`
+            : 'No interactable elements found. Try Include links or turn off Forms only.';
+    };
+
+    const updateScanAddButton = () => {
+        if (!ui.scanAddBtn) return;
+        const selectedCount = rec.scanVisibleIndices.filter(idx => rec.scanSelection.has(idx)).length;
+        ui.scanAddBtn.disabled = selectedCount === 0;
+        ui.scanAddBtn.textContent = selectedCount
+            ? `Add ${selectedCount} step${selectedCount === 1 ? '' : 's'}`
+            : 'Add selected';
+    };
+
+    const renderScanModal = () => {
+        if (!ui.scanList) return;
+        const opts = scanOptionState();
+        const existing = new Set(rec.steps.map(step => String(step.xpath || '').trim()).filter(Boolean));
+        const visible = [];
+        rec.scanCandidates.forEach((candidate, index) => {
+            if (!candidate || !candidate.metadata || !candidate.plan) return;
+            const locator = String(candidate.metadata.locator || '').trim();
+            if (!locator) return;
+            if (opts.skipExisting && existing.has(locator)) return;
+            visible.push({ candidate, index });
+        });
+        const clipped = visible.slice(0, 50);
+        rec.scanVisibleIndices = clipped.map(item => item.index);
+        updateScanSummaryText();
+        ui.scanList.innerHTML = '';
+        if (!clipped.length) {
+            const empty = document.createElement('div');
+            empty.className = 'rec-scan-empty';
+            empty.textContent = rec.scanCandidates.length
+                ? 'All detected elements are already added. Uncheck “Skip steps already added” to add duplicates.'
+                : 'No interactable elements found on this page/frame.';
+            ui.scanList.appendChild(empty);
+            updateScanAddButton();
+            return;
+        }
+        clipped.forEach(item => {
+            const candidate = item.candidate;
+            const plan = candidate.plan || {};
+            const metadata = candidate.metadata || {};
+            const row = document.createElement('label');
+            row.className = `rec-review-option rec-scan-row${rec.scanSelection.has(item.index) ? ' selected' : ''}`;
+            const check = document.createElement('input');
+            check.type = 'checkbox';
+            check.checked = rec.scanSelection.has(item.index);
+            check.addEventListener('change', () => {
+                if (check.checked) rec.scanSelection.add(item.index);
+                else rec.scanSelection.delete(item.index);
+                row.classList.toggle('selected', check.checked);
+                updateScanSummaryText();
+                updateScanAddButton();
+            });
+            const main = document.createElement('div');
+            main.className = 'rec-scan-main';
+            const desc = document.createElement('div');
+            desc.className = 'rec-scan-desc';
+            desc.textContent = plan.description || plan.kind || 'Step';
+            const loc = document.createElement('div');
+            loc.className = 'rec-scan-loc';
+            loc.textContent = String(metadata.locator || '');
+            const meta = document.createElement('div');
+            meta.className = 'rec-scan-meta';
+            const score = Number(metadata.locatorScore) || 0;
+            const fallback = metadata.locatorFallback === true || /fallback/i.test(String(metadata.locatorReason || ''));
+            const scoreSpan = document.createElement('span');
+            scoreSpan.textContent = [
+                fallback ? 'Fallback' : '',
+                score ? `${score} · ${scoreLabel(score)}` : 'No score',
+            ].filter(Boolean).join(' · ');
+            if (fallback) scoreSpan.style.color = 'var(--rec-red)';
+            const unique = metadata.locatorUnique === true || Number(metadata.locatorMatchCount) === 1;
+            const matchSpan = document.createElement('span');
+            matchSpan.textContent = fallback
+                ? 'fallback'
+                : Number(metadata.locatorMatchCount) > 1
+                    ? `${metadata.locatorMatchCount} matches`
+                    : unique ? 'unique' : 'not verified';
+            const kindSpan = document.createElement('span');
+            kindSpan.textContent = plan.kind || plan.action || 'element';
+            meta.append(kindSpan, scoreSpan, matchSpan);
+            const altCount = Array.isArray(metadata.alternatives)
+                ? metadata.alternatives.filter(alt => alt && alt.selector).length
+                : 0;
+            if (altCount) {
+                const altSpan = document.createElement('span');
+                altSpan.textContent = `${altCount} alt${altCount === 1 ? '' : 's'}`;
+                meta.appendChild(altSpan);
+            }
+            const iframeDepth = Array.isArray(metadata.iframeChain) ? metadata.iframeChain.length : 0;
+            const shadowDepth = Array.isArray(metadata.shadowChain) ? metadata.shadowChain.length : 0;
+            if (iframeDepth) {
+                const ctx = document.createElement('span');
+                ctx.className = 'rec-scan-ctx';
+                ctx.textContent = `iframe depth ${iframeDepth}`;
+                meta.appendChild(ctx);
+            }
+            if (shadowDepth) {
+                const ctx = document.createElement('span');
+                ctx.className = 'rec-scan-ctx';
+                ctx.textContent = `shadow depth ${shadowDepth}`;
+                meta.appendChild(ctx);
+            }
+            main.append(desc, loc, meta);
+            const valueBits = [];
+            if (plan.kind === 'password') valueBits.push('value: (blank — password not captured)');
+            else if (plan.action === 'select') valueBits.push(plan.selectText ? `option: ${shortText(plan.selectText, 60)}` : 'option: (not selected)');
+            else if (plan.action === 'type' && plan.value) valueBits.push(`value: ${shortText(plan.value, 70)}`);
+            else if (plan.checked === true && ['checkbox', 'radio', 'switch', 'toggle'].indexOf(plan.kind) >= 0) valueBits.push('currently checked');
+            if (valueBits.length) {
+                const val = document.createElement('div');
+                val.className = 'rec-scan-value';
+                val.textContent = valueBits.join(' · ');
+                main.appendChild(val);
+            }
+            row.append(check, main);
+            ui.scanList.appendChild(row);
+        });
+        updateScanAddButton();
+    };
+
+    const runPageScan = async () => {
+        if (!isQaAccount(rec.account)) {
+            showReplayBanner(false, 'Sign in with a QA FastTrack client account to scan the page.');
+            return;
+        }
+        if (rec.active) {
+            showReplayBanner(false, 'Stop recording before scanning the page.');
+            return;
+        }
+        const tab = await getActiveTab();
+        if (!tab || !tab.tabId || blockedUrl(tab.url)) {
+            showReplayBanner(false, 'Open a normal website tab first.');
+            return;
+        }
+        const opts = scanOptionState();
+        if (ui.scanPageBtn) {
+            ui.scanPageBtn.disabled = true;
+            ui.scanPageBtn.textContent = 'Scanning…';
+        }
+        try {
+            const result = await sendBg({
+                type: 'recorder:scanPage',
+                tabId: Number(tab.tabId),
+                options: { max: 100, includeLinks: opts.includeLinks, formsOnly: opts.formsOnly },
+            });
+            if (!result || !result.ok) {
+                showReplayBanner(false, (result && result.error) || 'Page scan failed.');
+                return;
+            }
+            const candidates = Array.isArray(result.candidates) ? result.candidates : [];
+            rec.scanCandidates = candidates;
+            rec.scanSelection = new Set(candidates.map((_, index) => index));
+            renderScanModal();
+            if (ui.scanModal) ui.scanModal.hidden = false;
+            if (!candidates.length) showReplayBanner(false, 'No interactable elements found on the page.');
+        } finally {
+            if (ui.scanPageBtn) {
+                ui.scanPageBtn.disabled = !!rec.active;
+                ui.scanPageBtn.textContent = '▤ Scan page';
+            }
+        }
+    };
+
+    const insertScannedSteps = async (selectedCandidates, allowDuplicates) => {
+        if (!isQaAccount(rec.account) || !selectedCandidates.length) return;
+        await ensureMetadata().catch(() => {});
+        const map = mapper();
+        const lib = dropLib();
+        if (!map || !lib) {
+            showReplayBanner(false, 'Recorder mapper is unavailable.');
+            return;
+        }
+        const existing = new Set(rec.steps.map(step => String(step.xpath || '').trim()).filter(Boolean));
+        let added = 0;
+        let weakCount = 0;
+        selectedCandidates.forEach(candidate => {
+            if (!candidate || !candidate.metadata || !candidate.plan) return;
+            const locator = String(candidate.metadata.locator || '').trim();
+            if (!locator) return;
+            if (!allowDuplicates && existing.has(locator)) return;
+            let built = null;
+            try { built = lib.buildElementDropRaw(candidate.metadata); } catch (_) { built = null; }
+            if (!built || !built.raw) {
+                const plan = candidate.plan || {};
+                built = {
+                    raw: {
+                        id: `scan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                        action: plan.action || 'click',
+                        locator,
+                        locatorKind: candidate.metadata.locatorKind || '',
+                        locatorScore: Number(candidate.metadata.locatorScore) || 0,
+                        locatorUnique: candidate.metadata.locatorUnique === true,
+                        locatorMatchCount: Number(candidate.metadata.locatorMatchCount) || 0,
+                        locatorType: candidate.metadata.locatorType || '',
+                        locatorReason: candidate.metadata.locatorReason || 'scanned from page',
+                        locatorFallback: candidate.metadata.locatorFallback === true,
+                        iframeChain: candidate.metadata.iframeChain || [],
+                        shadowChain: candidate.metadata.shadowChain || [],
+                        alternatives: candidate.metadata.alternatives || [],
+                        target: candidate.metadata.target || {},
+                        element: candidate.metadata.element || {},
+                        url: candidate.metadata.url || '',
+                        title: candidate.metadata.title || '',
+                        timestamp: Date.now(),
+                        source: 'scan',
+                        description: plan.description || 'Step',
+                    },
+                    inferred: { description: plan.description || 'Step' },
+                };
+            }
+            const raw = built.raw;
+            const plan = candidate.plan || {};
+            raw.action = plan.action || raw.action;
+            raw.locatorFallback = candidate.metadata.locatorFallback === true;
+            raw.source = 'scan';
+            raw.description = plan.description || raw.description || '';
+            if (raw.action === 'select') {
+                raw.value = '';
+                raw.selectText = plan.selectText || '';
+            } else if (raw.action === 'type') {
+                raw.value = plan.value == null ? '' : String(plan.value);
+            } else {
+                raw.value = '';
+            }
+            const mapped = map.mapRawActionToStep(raw, catalogs());
+            const step = mapped && mapped.step ? mapped.step : null;
+            if (!step) return;
+            if (plan.description) step.description = String(plan.description).slice(0, 255);
+            step.rawId = raw.id;
+            step.locatorFallback = raw.locatorFallback === true || locatorFallbackOf(step);
+            applyValidation(step);
+            step.recorderStatus = Array.isArray(step.recorderErrors) && step.recorderErrors.length
+                ? 'needs'
+                : step.locatorFallback ? 'needs' : 'ready';
+            rec.steps.push(step);
+            rec.ingestedIds.add(step.id);
+            existing.add(locator);
+            added += 1;
+            if (locatorGradeForStep(step).weak) weakCount += 1;
+        });
+        if (!added) {
+            showReplayBanner(false, 'No new steps added from the page scan.');
+            return;
+        }
+        renderSteps();
+        updateTargetUi();
+        updateStats();
+        persistDraft();
+        showReplayBanner(true, `Added ${added} step${added === 1 ? '' : 's'} from page scan${weakCount ? ` · ${weakCount} need locator review` : ''}. Click a row to edit.`);
+    };
+
+    const confirmScanAdd = async () => {
+        const opts = scanOptionState();
+        const selected = rec.scanVisibleIndices
+            .filter(idx => rec.scanSelection.has(idx))
+            .map(idx => rec.scanCandidates[idx])
+            .filter(Boolean);
+        if (!selected.length) return;
+        closeScanModal();
+        await insertScannedSteps(selected, !opts.skipExisting);
+    };
+
+    const selectAllScan = () => {
+        rec.scanSelection = new Set(rec.scanCandidates.map((_, index) => index));
+        renderScanModal();
+    };
+
+    const selectNoneScan = () => {
+        rec.scanSelection = new Set();
+        renderScanModal();
     };
 
     const pickedTokens = new Set();
@@ -1284,7 +1877,7 @@
         let built = null;
         try { built = lib.buildElementDropRaw(metadata); } catch (_) { built = null; }
         if (!built || !built.raw) return;
-        await insertDroppedStep(built.raw, rec.steps.length, built.inferred && built.inferred.description, 'Added from page');
+        await queueStepFromPage(built.raw, rec.steps.length, built.inferred && built.inferred.description, 'Added from page');
     };
 
     const handleStepsDragOver = event => {
@@ -1335,7 +1928,7 @@
                 showReplayBanner(false, 'Dragged element has no usable locator.');
                 return;
             }
-            await insertDroppedStep(built.raw, insertIndex, built.inferred && built.inferred.description, 'Added from page');
+            await queueStepFromPage(built.raw, insertIndex, built.inferred && built.inferred.description, 'Added from page');
             return;
         }
         let fallback = null;
@@ -1344,11 +1937,12 @@
             showReplayBanner(false, 'Drop a page element using the cyan grip, or drop text, a link or an image.');
             return;
         }
-        await insertDroppedStep(fallback.raw, insertIndex, fallback.inferred && fallback.inferred.description, 'Added from dropped text');
+        await queueStepFromPage(fallback.raw, insertIndex, fallback.inferred && fallback.inferred.description, 'Added from dropped text');
     };
 
     const renderSteps = () => {
         if (!ui.stepsScroll) return;
+        ui.stepsScroll.classList.toggle('rec-slim-rows', rec.showStepDetails !== true);
         ui.stepsScroll.innerHTML = '';
         if (!rec.steps.length) {
             const empty = document.createElement('div');
@@ -1513,6 +2107,12 @@
     const renderAlternatives = step => {
         if (!ui.altList) return;
         ui.altList.innerHTML = '';
+        const altItems = (step.alternatives || []).filter(alt => alt && alt.selector);
+        if (ui.altCount) {
+            ui.altCount.textContent = altItems.length
+                ? `· ${altItems.length} suggestion${altItems.length === 1 ? '' : 's'}`
+                : '· none';
+        }
         const items = [];
         if (step.xpath) {
             items.push({
@@ -1525,8 +2125,8 @@
                 reason: step.locatorReason || 'captured locator',
             });
         }
-        (step.alternatives || []).forEach((alt, index) => {
-            if (!alt || !alt.selector) return;
+        altItems.forEach((alt) => {
+            const index = (step.alternatives || []).indexOf(alt);
             items.push({
                 altIndex: index,
                 selector: alt.selector,
@@ -1535,12 +2135,15 @@
                 unique: alt.unique === true,
                 matchCount: Number(alt.matchCount) || 0,
                 reason: alt.reason || '',
+                fallback: alt.fallback === true,
             });
         });
         if (!items.length) {
             const note = document.createElement('div');
             note.className = 'rec-empty-note';
-            note.textContent = 'No locator suggestions yet. Enter a locator above or capture an element again.';
+            note.textContent = locatorFallbackOf(step)
+                ? 'No alternative locators available — the locator generator fell back. Verify or edit the locator above.'
+                : 'No locator suggestions yet. Enter a locator above or capture an element again.';
             ui.altList.appendChild(note);
             return;
         }
@@ -1557,9 +2160,10 @@
             type.className = 'rec-badge';
             type.textContent = typeLabel(item.type);
             const score = document.createElement('span');
-            score.textContent = item.score ? `${item.score}/100` : '—';
+            score.textContent = item.score ? `${item.score}/100 · ${scoreLabel(item.score)}` : 'No score';
             const matches = document.createElement('span');
-            if (item.matchCount > 1) matches.textContent = `${item.matchCount} matches`;
+            if (item.fallback) matches.textContent = 'fallback';
+            else if (item.matchCount > 1) matches.textContent = `${item.matchCount} matches`;
             else if (item.matchCount === 1 || item.unique) matches.textContent = '1 match';
             else matches.textContent = item.reason || 'not verified';
             meta.append(type, score, matches);
@@ -1589,6 +2193,7 @@
             unique: step.locatorUnique === true,
             matchCount: Number(step.locatorMatchCount) || 0,
             reason: step.locatorReason || '',
+            fallback: locatorFallbackOf(step),
         };
         alternatives.splice(altIndex, 1);
         if (old.selector && old.selector !== alt.selector) alternatives.unshift(old);
@@ -1600,6 +2205,9 @@
         step.locatorUnique = alt.unique === true;
         step.locatorMatchCount = Number(alt.matchCount) || (alt.unique === true ? 1 : 0);
         step.locatorReason = alt.reason || 'selected suggestion';
+        step.locatorFallback = alt.fallback === true;
+        step.locatorEdited = false;
+        step.locatorVerified = false;
         touchStep(step, { needsReplay: true });
         renderInspector(step);
         refreshStepRow(step);
@@ -1609,16 +2217,24 @@
 
     const updatePrimaryLocatorUi = step => {
         const score = stepScore(step);
+        const grade = locatorGradeForStep(step);
         if (ui.primaryScore) {
-            ui.primaryScore.className = `rec-score${score >= 85 ? ' rec-good' : ''}`;
-            ui.primaryScore.textContent = score ? `${score} · ${scoreLabel(score)}` : 'No score';
+            ui.primaryScore.className = `rec-score ${grade.level}`;
+            const parts = [];
+            if (grade.fallback) parts.push('Fallback');
+            parts.push(score ? `${score} · ${scoreLabel(score)}` : 'No score');
+            if (grade.editedUnverified) parts.push('unverified');
+            ui.primaryScore.textContent = parts.join(' · ');
         }
         if (ui.primaryType) ui.primaryType.textContent = typeLabel(step.locatorType || step.locatorKind || locatorKindFor(step.xpath));
         if (ui.primaryMatch) {
             const unique = step.locatorUnique === true || Number(step.locatorMatchCount) === 1;
             const count = Number(step.locatorMatchCount) || 0;
-            ui.primaryMatch.className = `rec-badge ${unique ? 'rec-green' : 'rec-warn'}`;
-            ui.primaryMatch.textContent = count > 1 ? `${count} matches` : unique ? '1 match · unique' : 'Not verified';
+            const cls = grade.fallback ? 'rec-red' : count > 1 || !unique ? 'rec-warn' : 'rec-green';
+            ui.primaryMatch.className = `rec-badge ${cls}`;
+            ui.primaryMatch.textContent = grade.fallback
+                ? 'Fallback'
+                : count > 1 ? `${count} matches` : unique ? '1 match · unique' : 'Not verified';
         }
         if (ui.primaryReason) ui.primaryReason.textContent = step.locatorReason || 'captured locator';
         if (ui.primaryLocatorInput && document.activeElement !== ui.primaryLocatorInput) {
@@ -1630,6 +2246,15 @@
         if (!ui.locatorFeedback) return;
         ui.locatorFeedback.textContent = text || '';
         ui.locatorFeedback.className = `rec-locator-feedback${kind === 'ok' ? ' rec-ok' : kind === 'bad' ? ' rec-bad' : ''}`;
+    };
+
+    const applyInspectorAccordion = () => {
+        if (!ui.inspector) return;
+        Array.from(ui.inspector.querySelectorAll('details.rec-acc')).forEach(details => {
+            const name = details.dataset.acc || '';
+            const shouldOpen = !!name && rec.expandedSection === name;
+            if (details.open !== shouldOpen) details.open = shouldOpen;
+        });
     };
 
     const renderInspector = step => {
@@ -1697,21 +2322,31 @@
             if (Array.isArray(step.exposureChain) && step.exposureChain.length) parts.push(`exposure ×${step.exposureChain.length}`);
             ui.evidenceContext.textContent = parts.length ? parts.join(' · ') : 'Top document';
         }
+        applyInspectorAccordion();
         hideReplayBanner();
     };
 
     const selectStep = id => {
         const step = rec.steps.find(item => item.id === id);
         if (!step) return;
+        const changed = rec.selectedId !== id;
+        if (changed) rec.expandedSection = null;
         rec.selectedId = id;
         ui.mainArea.classList.add('editing');
         ui.inspector.setAttribute('aria-hidden', 'false');
         renderSteps();
         renderInspector(step);
+        if (changed && ui.inspBody) {
+            ui.inspBody.scrollTop = 0;
+            requestAnimationFrame(() => {
+                try { ui.inspBody.scrollTop = 0; } catch (_) {}
+            });
+        }
     };
 
     const closeDrawer = () => {
         rec.selectedId = null;
+        rec.expandedSection = null;
         if (ui.mainArea) ui.mainArea.classList.remove('editing');
         if (ui.inspector) ui.inspector.setAttribute('aria-hidden', 'true');
         renderSteps();
@@ -1825,8 +2460,12 @@
         if (result && result.ok && result.valid) {
             step.locatorMatchCount = Number(result.matchCount) || 0;
             step.locatorUnique = step.locatorMatchCount === 1;
+            step.locatorVerified = true;
+            step.locatorEdited = false;
+            step.locatorFallback = false;
+            rec.pendingSaveGate = null;
             if (!step.locatorType && result.strategy) step.locatorType = result.strategy;
-            step.locatorReason = step.locatorReason || (result.strategy ? `verified ${result.strategy}` : 'verified');
+            step.locatorReason = result.strategy ? `verified ${result.strategy}` : 'verified';
             if (rec.selectedId === step.id) {
                 renderInspector(step);
                 setLocatorFeedback(`✓ ${step.locatorMatchCount} match${step.locatorMatchCount === 1 ? '' : 'es'} · ${Number(result.visibleCount) || 0} visible`, 'ok');
@@ -1834,11 +2473,13 @@
         } else if (result && result.ok && !result.valid) {
             step.locatorMatchCount = 0;
             step.locatorUnique = false;
+            step.locatorVerified = false;
             if (rec.selectedId === step.id) {
                 renderInspector(step);
                 setLocatorFeedback('✗ Locator matches 0 elements.', 'bad');
             }
         } else {
+            step.locatorVerified = false;
             if (rec.selectedId === step.id) {
                 renderInspector(step);
                 setLocatorFeedback(`✗ ${(result && result.error) || 'Verification failed.'}`, 'bad');
@@ -1906,6 +2547,10 @@
             if (result && result.ok) {
                 ok = true;
                 step.recorderStatus = 'ok';
+                step.locatorVerified = true;
+                step.locatorEdited = false;
+                step.locatorFallback = false;
+                rec.pendingSaveGate = null;
                 const count = Number(result.count) || 1;
                 step.locatorMatchCount = step.locatorMatchCount || (count === 1 ? 1 : step.locatorMatchCount);
                 if (count === 1) step.locatorUnique = true;
@@ -2143,6 +2788,11 @@
         });
         errors.push(...stepErrors);
         if (!rec.steps.length) errors.push('Record at least one step.');
+        const locatorWarnings = collectLocatorGateIssues().map(item => ({
+            step: item.index + 1,
+            stepId: item.step.id,
+            issues: item.issues,
+        }));
         const component = {
             name: derivedComponentName(),
             project_id: Number(rec.projectId) || null,
@@ -2155,7 +2805,8 @@
         return {
             ok: errors.length === 0 && target.canSave && !target.hardBlock,
             errors,
-            warnings: target.warnings,
+            warnings: target.warnings.concat(locatorWarnings.map(item => ({ level: 'soft', text: `Step ${item.step}: ${item.issues.join(', ')}` }))),
+            locatorWarnings,
             mode: mode === 'component-test' ? 'component-test' : 'component',
             component,
             datasetSteps: rec.steps.map((step, index) => ({
@@ -2192,6 +2843,26 @@
                 updateStats();
             }
             return preview;
+        }
+
+        const locatorWarnings = Array.isArray(preview.locatorWarnings) ? preview.locatorWarnings : [];
+        if (locatorWarnings.length) {
+            const alreadyAcked = rec.pendingSaveGate
+                && rec.pendingSaveGate.mode === mode
+                && Date.now() - rec.pendingSaveGate.at < 20000;
+            if (!alreadyAcked) {
+                rec.pendingSaveGate = { mode, at: Date.now() };
+                const list = locatorWarnings.slice(0, 4)
+                    .map(item => `Step ${item.step}: ${item.issues.join(', ')}`)
+                    .join(' · ');
+                const more = locatorWarnings.length > 4 ? ` · +${locatorWarnings.length - 4} more` : '';
+                setSaveState('Locator review needed before save.', 'unsaved');
+                showSaveResult(`Locator review needed — ${list}${more}. Fix or verify them, or click Save again to continue.`, 'warn');
+                const firstStep = rec.steps.find(step => step.id === locatorWarnings[0].stepId);
+                if (firstStep) selectStep(firstStep.id);
+                return { ok: false, warnings: preview.warnings, locatorWarnings };
+            }
+            rec.pendingSaveGate = null;
         }
 
         renderSteps();
@@ -2290,6 +2961,82 @@
     };
 
     const bindEvents = () => {
+        if (ui.reviewOnAddToggle) {
+            ui.reviewOnAddToggle.addEventListener('change', () => {
+                rec.reviewOnAdd = ui.reviewOnAddToggle.checked;
+                persistDraft();
+            });
+        }
+        if (ui.showStepDetailsToggle) {
+            ui.showStepDetailsToggle.addEventListener('change', () => {
+                rec.showStepDetails = ui.showStepDetailsToggle.checked;
+                renderSteps();
+                persistDraft();
+            });
+        }
+        if (ui.reviewCloseBtn) ui.reviewCloseBtn.addEventListener('click', closeLocatorReview);
+        if (ui.reviewCancelBtn) ui.reviewCancelBtn.addEventListener('click', closeLocatorReview);
+        if (ui.reviewAddBtn) ui.reviewAddBtn.addEventListener('click', confirmLocatorReview);
+        if (ui.reviewOverlay) {
+            ui.reviewOverlay.addEventListener('click', event => {
+                if (event.target === ui.reviewOverlay) closeLocatorReview();
+            });
+        }
+        if (ui.scanPageBtn) ui.scanPageBtn.addEventListener('click', runPageScan);
+        if (ui.scanCloseBtn) ui.scanCloseBtn.addEventListener('click', closeScanModal);
+        if (ui.scanCancelBtn) ui.scanCancelBtn.addEventListener('click', closeScanModal);
+        if (ui.scanAddBtn) ui.scanAddBtn.addEventListener('click', confirmScanAdd);
+        if (ui.scanSelectAllBtn) ui.scanSelectAllBtn.addEventListener('click', selectAllScan);
+        if (ui.scanSelectNoneBtn) ui.scanSelectNoneBtn.addEventListener('click', selectNoneScan);
+        if (ui.scanIncludeLinks) {
+            ui.scanIncludeLinks.addEventListener('change', () => {
+                if (ui.scanModal && !ui.scanModal.hidden) runPageScan();
+            });
+        }
+        if (ui.scanFormsOnly) {
+            ui.scanFormsOnly.addEventListener('change', () => {
+                if (ui.scanModal && !ui.scanModal.hidden) runPageScan();
+            });
+        }
+        if (ui.scanSkipExisting) {
+            ui.scanSkipExisting.addEventListener('change', () => {
+                if (ui.scanModal && !ui.scanModal.hidden) renderScanModal();
+            });
+        }
+        if (ui.scanModal) {
+            ui.scanModal.addEventListener('click', event => {
+                if (event.target === ui.scanModal) closeScanModal();
+            });
+        }
+        if (ui.inspector) {
+            Array.from(ui.inspector.querySelectorAll('details.rec-acc')).forEach(details => {
+                details.addEventListener('toggle', () => {
+                    const name = details.dataset.acc || '';
+                    if (details.open) {
+                        if (rec.expandedSection !== name) {
+                            rec.expandedSection = name;
+                            Array.from(ui.inspector.querySelectorAll('details.rec-acc')).forEach(other => {
+                                if (other !== details && other.open) other.open = false;
+                            });
+                        }
+                    } else if (rec.expandedSection === name) {
+                        rec.expandedSection = null;
+                    }
+                });
+            });
+        }
+        document.addEventListener('keydown', event => {
+            if (event.key !== 'Escape') return;
+            if (pendingLocatorReview) {
+                event.preventDefault();
+                closeLocatorReview();
+                return;
+            }
+            if (ui.scanModal && !ui.scanModal.hidden) {
+                event.preventDefault();
+                closeScanModal();
+            }
+        });
         ui.backToSpyBtn.addEventListener('click', () => {
             const bridge = sideBridge();
             if (typeof bridge.switchToSpy === 'function') bridge.switchToSpy();
@@ -2455,8 +3202,14 @@
             if (!step) return;
             step.xpath = ui.primaryLocatorInput.value;
             step.locatorKind = locatorKindFor(step.xpath);
+            step.locatorScore = 0;
             step.locatorUnique = false;
             step.locatorMatchCount = 0;
+            step.locatorType = '';
+            step.locatorReason = 'manually edited — verify locator';
+            step.locatorFallback = false;
+            step.locatorEdited = true;
+            step.locatorVerified = false;
             touchStep(step, { needsReplay: true });
             updatePrimaryLocatorUi(step);
             renderStepErrors(step);

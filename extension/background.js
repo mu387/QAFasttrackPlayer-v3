@@ -1,5 +1,5 @@
 ﻿/* QA FastTrack Advanced Spy — Lite: service worker.
- * Owns tab injection, cross-frame polling/aggregation, optional closed-shadow seeding via CDP,
+ * Owns tab injection, cross-frame polling/aggregation, opt-in closed-shadow seeding via CDP,
  * and free-account signup / business-email verification calls.
  */
 
@@ -9,6 +9,42 @@
 const API_BASE = 'https://beta-api.qafasttrack.com/api';
 const SIGNUP_SOURCE = 'chrome_advanced_spy_lite';
 const DEV_CODE_TTL_MS = 10 * 60 * 1000;
+const CLOSED_SHADOW_CONSENT_KEY = 'closedShadowConsent';
+const CLOSED_SHADOW_CONSENT_VERSION = 1;
+const DEBUGGER_PERMISSION = 'debugger';
+const CLOSED_SHADOW_UNAVAILABLE = 'Closed-shadow capture is not available in this Lite build. Use the Advanced/Enterprise build.';
+
+function isDebuggerBuild() {
+    try {
+        const manifest = chrome.runtime && typeof chrome.runtime.getManifest === 'function'
+            ? chrome.runtime.getManifest()
+            : null;
+        const permissions = manifest && Array.isArray(manifest.permissions) ? manifest.permissions : [];
+        return permissions.includes(DEBUGGER_PERMISSION);
+    } catch (_) {
+        return false;
+    }
+}
+
+async function hasDebuggerPermission() {
+    if (!isDebuggerBuild()) return false;
+    try {
+        if (!chrome.permissions || typeof chrome.permissions.contains !== 'function') return false;
+        return !!(await chrome.permissions.contains({ permissions: [DEBUGGER_PERMISSION] }));
+    } catch (_) {
+        return false;
+    }
+}
+
+async function hasClosedShadowConsent() {
+    try {
+        const stored = await chrome.storage.local.get(CLOSED_SHADOW_CONSENT_KEY);
+        const consent = stored && stored[CLOSED_SHADOW_CONSENT_KEY];
+        return !!(consent && consent.accepted === true && Number(consent.version) === CLOSED_SHADOW_CONSENT_VERSION);
+    } catch (_) {
+        return false;
+    }
+}
 
 const state = {
     runId: 0,
@@ -41,10 +77,6 @@ async function ensureAgentInjected(tabId) {
 async function startSpy(tabId) {
     if (dragModeState.enabled) await stopDragMode();
     await ensureAgentInjected(tabId);
-    try {
-        const granted = await chrome.permissions.contains({ permissions: ['debugger'] });
-        if (granted) await seedClosedShadowRoots(tabId);
-    } catch (_) {}
     state.runId = Date.now();
     state.tabId = tabId;
     await executeInAllFrames(tabId, {
@@ -173,6 +205,15 @@ function toPublicPayload(payload) {
 }
 
 async function seedClosedShadowRoots(tabId) {
+    if (!isDebuggerBuild()) {
+        return { ok: false, error: CLOSED_SHADOW_UNAVAILABLE };
+    }
+    if (!(await hasClosedShadowConsent())) {
+        return { ok: false, error: 'Closed-shadow capture requires accepting the Closed-Shadow Capture Terms first.' };
+    }
+    if (!(await hasDebuggerPermission())) {
+        return { ok: false, error: 'Chrome debugger support is unavailable. Reload the extension or check Chrome extension settings.' };
+    }
     const target = { tabId };
     const debuggerApi = chrome.debugger;
     if (!debuggerApi) return { ok: false, error: 'chrome.debugger is not available.' };
@@ -267,7 +308,6 @@ function mergeRecorderActions(incoming) {
 async function startRecorder(tabId, options) {
     if (!tabId) return { ok: false, error: 'Open a normal website tab first.' };
     if (dragModeState.enabled) await stopDragMode();
-    try { await seedClosedShadowRoots(tabId); } catch (_) {}
     const runId = Date.now();
     recorderState.tabId = tabId;
     recorderState.runId = runId;
@@ -344,7 +384,6 @@ async function rearmRecorderOnNavigation(tabId) {
     if (!recorderState.active || !tabId) return { ok: false, skipped: true };
     if (!recorderState.tabId || Number(recorderState.tabId) !== Number(tabId)) return { ok: false, skipped: true };
     try {
-        await seedClosedShadowRoots(tabId);
         await startRecorderEngine(tabId, {
             runId: recorderState.runId,
             allowSynthetic: recorderState.allowSynthetic,
@@ -484,6 +523,35 @@ async function stopDragMode() {
     dragModeState.tabId = null;
     if (tabId) await stopDragHandleOnTab(tabId);
     return { ok: true };
+}
+
+async function scanPageInteractables(tabId, options) {
+    if (!tabId) return { ok: false, error: 'Open a normal website tab first.' };
+    const opts = options && typeof options === 'object' ? options : {};
+    let results = [];
+    try {
+        await ensureDragHandleInjected(tabId);
+        // Give frames a moment to receive the iframe chain broadcast before scanning.
+        await new Promise(resolve => setTimeout(resolve, 120));
+        results = await executeInAllFrames(tabId, {
+            func: scanOptions => {
+                if (!window.__qaDragHandle || typeof window.__qaDragHandle.scanInteractables !== 'function') return [];
+                try {
+                    return window.__qaDragHandle.scanInteractables(scanOptions || {});
+                } catch (_) {
+                    return [];
+                }
+            },
+            args: [opts],
+        });
+    } catch (error) {
+        return { ok: false, error: String(error && error.message || error) };
+    }
+    const candidates = [];
+    (Array.isArray(results) ? results : []).forEach(item => {
+        if (item && Array.isArray(item.result)) candidates.push(...item.result);
+    });
+    return { ok: true, candidates };
 }
 
 async function ensureLocatorHelper(tabId) {
@@ -1776,6 +1844,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             case 'spy:poll':
                 return await pollSpy(payload.tabId, payload.runId);
             case 'spy:seedClosed': {
+                if (!isDebuggerBuild()) return { ok: false, error: CLOSED_SHADOW_UNAVAILABLE };
+                if (!payload.tabId) return { ok: false, error: 'Open a normal website tab first.' };
+                const consent = await hasClosedShadowConsent();
+                if (!consent) {
+                    return { ok: false, error: 'Closed-shadow capture requires accepting the Closed-Shadow Capture Terms first.' };
+                }
+                const granted = await hasDebuggerPermission();
+                if (!granted) {
+                    return { ok: false, error: 'Chrome debugger support is unavailable. Reload the extension or check Chrome extension settings.' };
+                }
                 const result = await seedClosedShadowRoots(payload.tabId);
                 if (result.ok) {
                     try {
@@ -1892,6 +1970,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 }
                 return await stopDragMode();
             }
+            case 'recorder:scanPage':
+                return await scanPageInteractables(Number(payload.tabId) || 0, payload.options || {});
             case 'recorder:stageDragElement':
                 return await stageDragElement(payload.token, payload.metadata);
             case 'recorder:takeDragElement':

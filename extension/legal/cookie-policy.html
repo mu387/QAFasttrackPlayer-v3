@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>QA FastTrack Cookie Policy</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 20px; background: #f8fafc; color: #0f172a;
+    font: 15px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  main { max-width: 900px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 32px; }
+  h1 { margin: 0 0 4px; font-size: 1.6rem; letter-spacing: -.02em; }
+  h2 { margin: 28px 0 10px; font-size: 1.08rem; }
+  p, li { margin: 6px 0; }
+  .meta { color: #475569; font-size: .88rem; }
+  .summary { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; padding: 14px 16px; margin: 18px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; font-size: .9rem; }
+  th, td { border: 1px solid #e2e8f0; padding: 9px 10px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 700; }
+  code { background: #f1f5f9; border-radius: 4px; padding: 1px 5px; font-size: .88em; }
+  a { color: #0369a1; }
+  footer { margin-top: 28px; padding-top: 14px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: .85rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>QA FastTrack Cookie Policy</h1>
+  <p class="meta">Effective date: December 30, 2026 · Version 1.1 · This Cookie Policy explains how QA FastTrack uses cookies and similar technologies on our website, client portal and browser extension.</p>
+
+  <div class="summary">
+    <strong>Summary:</strong> We use cookies and local storage for essential sign-in/session, security and preference functionality. We do not use advertising cookies or sell data for advertising. The Chrome extension primarily uses <code>chrome.storage.local</code> (not website cookies) for drafts, preferences, tokens and consent records.
+  </div>
+
+  <h2>1. What are cookies and local storage?</h2>
+  <p>Cookies are small text files stored by your browser when you visit a site. Similar technologies include local storage, session storage, IndexedDB and extension storage (<code>chrome.storage.local</code>). They can remember your session, preferences or security tokens.</p>
+
+  <h2>2. Categories we use</h2>
+  <table>
+    <thead>
+      <tr><th>Category</th><th>Examples / purpose</th><th>Can you disable it?</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Strictly necessary</strong></td>
+        <td>Authentication/session cookies or tokens, CSRF/security protections, load balancing and core portal operation.</td>
+        <td>Required for the client portal; disabling them may prevent sign-in or normal operation.</td>
+      </tr>
+      <tr>
+        <td><strong>Functional / preferences</strong></td>
+        <td>Language, UI settings, collapsed sections, draft state, selected project and extension consent records stored in browser local storage / <code>chrome.storage.local</code>.</td>
+        <td>Optional; clearing site/extension data resets these preferences.</td>
+      </tr>
+      <tr>
+        <td><strong>Advertising / cross-site tracking</strong></td>
+        <td>We do not use advertising cookies or sell data for advertising; the extension does not include advertising/analytics SDKs.</td>
+        <td>Not applicable.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>3. Third-party services</h2>
+  <p>When you start a payment or manage billing, our payment processor (currently Stripe) may set cookies or process data on its own domain under its privacy/cookie notices. The Chrome Web Store is operated by Google and governed by Google’s policies. We do not control third-party cookies; see their notices for details.</p>
+
+  <h2>4. Retention</h2>
+  <ul>
+    <li><strong>Session cookies/tokens:</strong> expire when you sign out, close the session, or after the configured session lifetime.</li>
+    <li><strong>Functional local storage:</strong> remains until you clear it or uninstall the extension.</li>
+    <li><strong>Consent records:</strong> kept in <code>chrome.storage.local</code> until you disable/clear consent or clear extension data.</li>
+    <li><strong>Payment provider cookies:</strong> governed by the provider’s retention settings.</li>
+  </ul>
+
+  <h2>5. Your controls</h2>
+  <ul>
+    <li>Most browsers let you block or delete cookies in settings; blocking strictly necessary cookies may break sign-in or portal features.</li>
+    <li>You can clear local storage/site data in your browser, sign out of the portal, or uninstall the extension to remove extension storage.</li>
+    <li>You can revoke/turn off optional extension features (such as closed-shadow capture in the Advanced/Enterprise build) via the Extension UI or uninstall/disable the Extension.</li>
+    <li>We honor applicable privacy rights as described in our <a href="privacy-policy.html">Privacy Policy</a>.</li>
+  </ul>
+
+  <h2>6. Updates and contact</h2>
+  <p>We may update this Cookie Policy as our Services or laws change; we will update the version and effective date above and provide additional notice where required. Questions: <a href="mailto:privacy@qafasttrack.com">privacy@qafasttrack.com</a>.</p>
+
+  <footer>
+    <p>QA FastTrack · Cookie Policy · Version 1.1 · Effective December 30, 2026</p>
+    <p>See also: <a href="privacy-policy.html">Privacy Policy</a> · <a href="terms-of-use.html">Terms of Use</a> · <a href="data-processing-addendum.html">DPA</a> · <a href="subprocessors.html">Subprocessors</a> · <a href="https://qafasttrack.com/">qafasttrack.com</a></p>
+  </footer>
+</main>
+</body>
+</html>

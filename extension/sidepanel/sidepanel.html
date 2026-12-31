@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
@@ -42,6 +42,7 @@
       <p id="signupError" class="error" hidden></p>
       <p class="fine">We’ll email a 6-digit verification code to both personal and business emails. No spam; unsubscribe any time.</p>
       <p class="fine"><strong>Free Basic forever.</strong> Business includes a <strong>14-day free trial</strong> — then $4.99/mo, $39/yr, or $99 lifetime (reg. $129). 30-day money-back guarantee; cancel anytime.</p>
+      <p class="fine">By creating an account you agree to our <a href="../legal/terms-of-use.html" target="_blank" rel="noopener">Terms of Use</a> and <a href="../legal/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a>.</p>
       <div class="actionsline">
         <button id="signInLink" class="linkbtn">Already have a Spy Lite account? Sign in</button>
       </div>
@@ -397,9 +398,50 @@
         </div>
       </div>
       <div id="closedBody" class="card-body" hidden>
-        <p id="closedHint" class="muted small">Closed roots cannot be read through <code>element.shadowRoot</code>. Enable this once per page to find them (Chrome shows a debugging notice while scanning).</p>
-        <button id="closedBtn" class="btn">Enable closed-shadow capture</button>
+        <p id="closedHint" class="muted small">Closed roots cannot be read through <code>element.shadowRoot</code>. Chrome requires debugger support in the extension manifest; QA FastTrack does not attach the debugger until you accept the terms below and click Enable.</p>
+        <div class="consent-box">
+          <h3>Opt-in feature: Chrome debugger</h3>
+          <ul>
+            <li>Chrome does not allow the <code>debugger</code> permission to be requested at runtime, so it is declared at install with a Chrome warning. QA FastTrack does not attach the debugger until you opt in here.</li>
+            <li>When enabled, it runs only on this tab when you click <strong>Enable closed-shadow capture</strong> or <strong>Scan for closed shadow roots</strong>.</li>
+            <li>Chrome shows a debugging notice while the scan runs; the debugger detaches automatically when the scan finishes.</li>
+            <li>Reads closed-shadow DOM structure locally to build locators. Page content is not uploaded to QA FastTrack.</li>
+            <li>Use only on sites you are authorized to test. You can disable closed-shadow capture and clear consent at any time.</li>
+          </ul>
+        </div>
+        <label class="consent-check">
+          <input type="checkbox" id="closedConsent" />
+          <span>I have read and agree to the <a href="../legal/terms-of-use.html" target="_blank" rel="noopener">Closed-Shadow Capture Terms</a> and <a href="../legal/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a>. I understand Chrome will show a debugging notice while scanning and that I can disable this feature and clear consent at any time.</span>
+        </label>
+        <div class="row">
+          <button id="closedBtn" class="btn" disabled>Enable closed-shadow capture</button>
+          <button id="closedRevokeBtn" class="btn ghost small" type="button" hidden>Disable closed-shadow capture</button>
+        </div>
+        <p id="closedPermissionState" class="muted small closed-state">Closed-shadow capture: off. Accept the terms and click Enable to opt in.</p>
         <p id="closedResult" class="muted small"></p>
+      </div>
+    </section>
+
+    <section class="card collapsible" id="privacyCard" data-section="privacy">
+      <div class="collapse-head" data-collapse-head="privacy">
+        <div class="collapse-title">
+          <h2>Privacy &amp; permissions</h2>
+          <span class="tag">Local-first</span>
+        </div>
+        <div class="collapse-right">
+          <span id="privacySummary" class="collapse-summary">No tracking</span>
+          <button id="togglePrivacy" type="button" class="collapse-btn" aria-expanded="false" aria-controls="privacyBody" title="Expand Privacy &amp; permissions"><span class="chev">▾</span></button>
+        </div>
+      </div>
+      <div id="privacyBody" class="card-body" hidden>
+        <ul class="privacy-list">
+          <li><strong>Local capture:</strong> DOM, locators, recorded steps and exports are processed in your browser. They are sent to QA FastTrack only when you explicitly save or connect them.</li>
+          <li><strong>Account &amp; licensing:</strong> email, authentication token and plan status are sent over HTTPS to the QA FastTrack API to create/sign in to your account and verify your license.</li>
+          <li><strong>Debugger (Advanced/Enterprise build only):</strong> The Lite build does not request the <code>debugger</code> permission. In the Advanced/Enterprise build, Chrome requires it at install and does not support requesting it at runtime; QA FastTrack never attaches the debugger automatically and runs it only after you accept the Closed-Shadow Capture Terms and click Enable in <em>Closed shadow roots</em>.</li>
+          <li><strong>Screen recorder:</strong> uses tab/screen capture and optional microphone only when you click Start; the file is saved locally to Downloads.</li>
+          <li><strong>No ads, no tracking, no sale of data.</strong> All extension code is bundled; no remote code is loaded.</li>
+        </ul>
+        <p class="fine">Read the full <a href="../legal/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a>, <a href="../legal/terms-of-use.html" target="_blank" rel="noopener">Terms of Use</a>, <a href="../legal/cookie-policy.html" target="_blank" rel="noopener">Cookie Policy</a>, <a href="../legal/data-processing-addendum.html" target="_blank" rel="noopener">DPA</a>, and <a href="../legal/subprocessors.html" target="_blank" rel="noopener">Subprocessors</a>.</p>
       </div>
     </section>
   </div>
@@ -436,6 +478,12 @@
         <div class="rec-toggles-inline">
           <span class="rec-toggle-inline"><span class="rec-dot rec-live-dot"></span> Live capture</span>
           <span class="rec-toggle-inline">Shadow / iframe aware</span>
+          <label class="rec-toggle-inline rec-review-toggle" title="Show locator confidence and suggestions before adding a dropped or double-clicked step">
+            <input type="checkbox" id="recReviewOnAddToggle" /> Review locator on add
+          </label>
+          <label class="rec-toggle-inline rec-details-toggle" title="Show keyword, value, helpers, locator and confidence under each step">
+            <input type="checkbox" id="recShowStepDetailsToggle" /> Step details
+          </label>
         </div>
         <div class="rec-grow"></div>
         <div class="rec-stat-strip">
@@ -485,6 +533,7 @@
           </div>
           <div class="rec-grow"></div>
           <div class="rec-search-box">⌕ <input id="recStepSearch" type="search" placeholder="Filter steps…" aria-label="Filter steps" /></div>
+          <button id="recScanPageBtn" type="button" class="rec-btn rec-small" title="Scan the page for interactable fields and auto-add steps">▤ Scan page</button>
           <button id="recAddStepBtn" type="button" class="rec-btn rec-small">＋ Add step</button>
         </div>
         <div id="recStepsScroll" class="rec-steps-scroll rec-scroll">
@@ -509,107 +558,117 @@
           <div class="rec-insp-body rec-scroll">
             <div id="recStepValidationBox" class="rec-step-errors" hidden></div>
 
-            <div class="rec-insp-card">
-              <h4>Step description</h4>
-              <input id="recStepDescInput" class="rec-text-input" type="text" placeholder="Describe this step" maxlength="255" />
-              <div class="rec-form-grid" style="margin-top:8px">
-                <div>
-                  <span class="rec-field-label">Action type</span>
-                  <select id="recActionTypeSelect" class="rec-select">
-                    <option value="click">Click element</option>
-                    <option value="type">Enter text</option>
-                    <option value="select">Select option</option>
-                    <option value="hover">Hover element</option>
-                    <option value="navigate">Navigate</option>
-                    <option value="clear">Clear input</option>
-                    <option value="verify">Verify element</option>
-                    <option value="wait">Wait</option>
-                  </select>
-                </div>
-                <div>
-                  <span class="rec-field-label">Keyword</span>
-                  <select id="recKeywordSelect" class="rec-select"></select>
-                </div>
-                <div class="rec-full">
-                  <span class="rec-field-label">Input value <span class="rec-muted">(optional)</span></span>
-                  <input id="recStepValueInput" class="rec-text-input" type="text" placeholder="No value for click" />
-                </div>
-                <div class="rec-full">
-                  <span class="rec-field-label">Expected output <span class="rec-muted">(optional)</span></span>
-                  <input id="recExpectedOutputInput" class="rec-text-input" type="text" placeholder="e.g. Dashboard is visible" />
+            <details class="rec-insp-card rec-acc" data-acc="description">
+              <summary class="rec-acc-sum"><span class="rec-acc-title">Step description</span><span class="rec-acc-arrow" aria-hidden="true">▸</span></summary>
+              <div class="rec-acc-body">
+                <input id="recStepDescInput" class="rec-text-input" type="text" placeholder="Describe this step" maxlength="255" />
+                <div class="rec-form-grid" style="margin-top:8px">
+                  <div>
+                    <span class="rec-field-label">Action type</span>
+                    <select id="recActionTypeSelect" class="rec-select">
+                      <option value="click">Click element</option>
+                      <option value="type">Enter text</option>
+                      <option value="select">Select option</option>
+                      <option value="hover">Hover element</option>
+                      <option value="navigate">Navigate</option>
+                      <option value="clear">Clear input</option>
+                      <option value="verify">Verify element</option>
+                      <option value="wait">Wait</option>
+                    </select>
+                  </div>
+                  <div>
+                    <span class="rec-field-label">Keyword</span>
+                    <select id="recKeywordSelect" class="rec-select"></select>
+                  </div>
+                  <div class="rec-full">
+                    <span class="rec-field-label">Input value <span class="rec-muted">(optional)</span></span>
+                    <input id="recStepValueInput" class="rec-text-input" type="text" placeholder="No value for click" />
+                  </div>
+                  <div class="rec-full">
+                    <span class="rec-field-label">Expected output <span class="rec-muted">(optional)</span></span>
+                    <input id="recExpectedOutputInput" class="rec-text-input" type="text" placeholder="e.g. Dashboard is visible" />
+                  </div>
                 </div>
               </div>
-            </div>
+            </details>
 
-            <div class="rec-insp-card">
-              <h4>Before / after helpers</h4>
-              <div class="rec-helper-group">
-                <div class="rec-helper-label">Before action</div>
-                <div id="recBeforeChips" class="rec-helper-chips"></div>
-                <div class="rec-helper-add">
-                  <input id="recBeforeAddInput" class="rec-text-input rec-mono rec-helper-input" type="text" placeholder="switchToIframe=:css=#frame" />
-                  <button id="recBeforeAddBtn" type="button" class="rec-mini-btn rec-use">Add</button>
+            <details class="rec-insp-card rec-acc" data-acc="helpers">
+              <summary class="rec-acc-sum"><span class="rec-acc-title">Before / after helpers</span><span class="rec-acc-arrow" aria-hidden="true">▸</span></summary>
+              <div class="rec-acc-body">
+                <div class="rec-helper-group">
+                  <div class="rec-helper-label">Before action</div>
+                  <div id="recBeforeChips" class="rec-helper-chips"></div>
+                  <div class="rec-helper-add">
+                    <input id="recBeforeAddInput" class="rec-text-input rec-mono rec-helper-input" type="text" placeholder="switchToIframe=:css=#frame" />
+                    <button id="recBeforeAddBtn" type="button" class="rec-mini-btn rec-use">Add</button>
+                  </div>
+                  <div class="rec-helper-presets">
+                    <button type="button" class="rec-preset-btn" data-target="before" data-preset="switchToIframe=:">iframe</button>
+                    <button type="button" class="rec-preset-btn" data-target="before" data-preset="switchToDom=:">shadow</button>
+                    <button type="button" class="rec-preset-btn" data-target="before" data-preset="sendKey=:hover>>locator=">hover</button>
+                    <button type="button" class="rec-preset-btn" data-target="before" data-preset="sendKey=:selectAll">select all</button>
+                    <button type="button" class="rec-preset-btn" data-target="before" data-preset="sendKey=:clear">clear</button>
+                    <button type="button" class="rec-preset-btn" data-target="before" data-preset="waitForElement=:visible>>target=">wait visible</button>
+                  </div>
                 </div>
-                <div class="rec-helper-presets">
-                  <button type="button" class="rec-preset-btn" data-target="before" data-preset="switchToIframe=:">iframe</button>
-                  <button type="button" class="rec-preset-btn" data-target="before" data-preset="switchToDom=:">shadow</button>
-                  <button type="button" class="rec-preset-btn" data-target="before" data-preset="sendKey=:hover>>locator=">hover</button>
-                  <button type="button" class="rec-preset-btn" data-target="before" data-preset="sendKey=:selectAll">select all</button>
-                  <button type="button" class="rec-preset-btn" data-target="before" data-preset="sendKey=:clear">clear</button>
-                  <button type="button" class="rec-preset-btn" data-target="before" data-preset="waitForElement=:visible>>target=">wait visible</button>
+                <div class="rec-helper-group">
+                  <div class="rec-helper-label">After action</div>
+                  <div id="recAfterChips" class="rec-helper-chips"></div>
+                  <div class="rec-helper-add">
+                    <input id="recAfterAddInput" class="rec-text-input rec-mono rec-helper-input" type="text" placeholder="switchToIframe=:default" />
+                    <button id="recAfterAddBtn" type="button" class="rec-mini-btn rec-use">Add</button>
+                  </div>
+                  <div class="rec-helper-presets">
+                    <button type="button" class="rec-preset-btn" data-target="after" data-preset="switchToIframe=:default">iframe reset</button>
+                    <button type="button" class="rec-preset-btn" data-target="after" data-preset="switchToDom=:default">shadow reset</button>
+                    <button type="button" class="rec-preset-btn" data-target="after" data-preset="waitForElement=:visible>>target=">wait visible</button>
+                  </div>
                 </div>
+                <datalist id="recHelperPresets"></datalist>
+                <div class="rec-context-list" id="recContextSummary"></div>
               </div>
-              <div class="rec-helper-group">
-                <div class="rec-helper-label">After action</div>
-                <div id="recAfterChips" class="rec-helper-chips"></div>
-                <div class="rec-helper-add">
-                  <input id="recAfterAddInput" class="rec-text-input rec-mono rec-helper-input" type="text" placeholder="switchToIframe=:default" />
-                  <button id="recAfterAddBtn" type="button" class="rec-mini-btn rec-use">Add</button>
-                </div>
-                <div class="rec-helper-presets">
-                  <button type="button" class="rec-preset-btn" data-target="after" data-preset="switchToIframe=:default">iframe reset</button>
-                  <button type="button" class="rec-preset-btn" data-target="after" data-preset="switchToDom=:default">shadow reset</button>
-                  <button type="button" class="rec-preset-btn" data-target="after" data-preset="waitForElement=:visible>>target=">wait visible</button>
-                </div>
-              </div>
-              <datalist id="recHelperPresets"></datalist>
-              <div class="rec-context-list" id="recContextSummary"></div>
-            </div>
+            </details>
 
-            <div class="rec-insp-card">
-              <h4>Locator — recommended</h4>
-              <div class="rec-locator-primary" id="recPrimaryLocatorBox">
-                <div class="rec-locator-top">
-                  <span class="rec-score" id="recPrimaryScore">—</span>
-                  <span class="rec-badge" id="recPrimaryType">—</span>
-                  <span class="rec-badge rec-green" id="recPrimaryMatch">Not verified</span>
-                  <span class="rec-badge rec-gold" id="recPrimaryReason">captured locator</span>
+            <details class="rec-insp-card rec-acc" data-acc="locator">
+              <summary class="rec-acc-sum"><span class="rec-acc-title">Locator — recommended</span><span class="rec-acc-arrow" aria-hidden="true">▸</span></summary>
+              <div class="rec-acc-body">
+                <div class="rec-locator-primary" id="recPrimaryLocatorBox">
+                  <div class="rec-locator-top">
+                    <span class="rec-score" id="recPrimaryScore">—</span>
+                    <span class="rec-badge" id="recPrimaryType">—</span>
+                    <span class="rec-badge rec-green" id="recPrimaryMatch">Not verified</span>
+                    <span class="rec-badge rec-gold" id="recPrimaryReason">captured locator</span>
+                  </div>
+                  <textarea id="recPrimaryLocatorInput" class="rec-text-input rec-mono rec-locator-input" rows="3" spellcheck="false" aria-label="Primary locator"></textarea>
                 </div>
-                <textarea id="recPrimaryLocatorInput" class="rec-text-input rec-mono rec-locator-input" rows="3" spellcheck="false" aria-label="Primary locator"></textarea>
+                <div class="rec-locator-actions">
+                  <button id="recCopyLocatorBtn" type="button" class="rec-mini-btn">Copy</button>
+                  <button id="recVerifyLocatorBtn" type="button" class="rec-mini-btn">Verify locator</button>
+                  <button id="recHighlightLocatorBtn" type="button" class="rec-mini-btn">Highlight</button>
+                  <button id="recReplayLocatorBtn" type="button" class="rec-mini-btn rec-use">Replay step</button>
+                </div>
+                <div id="recLocatorFeedback" class="rec-locator-feedback"></div>
               </div>
-              <div class="rec-locator-actions">
-                <button id="recCopyLocatorBtn" type="button" class="rec-mini-btn">Copy</button>
-                <button id="recVerifyLocatorBtn" type="button" class="rec-mini-btn">Verify locator</button>
-                <button id="recHighlightLocatorBtn" type="button" class="rec-mini-btn">Highlight</button>
-                <button id="recReplayLocatorBtn" type="button" class="rec-mini-btn rec-use">Replay step</button>
-              </div>
-              <div id="recLocatorFeedback" class="rec-locator-feedback"></div>
-            </div>
+            </details>
 
-            <div class="rec-insp-card" id="recAlternativesCard">
-              <h4>Other locator suggestions <span class="rec-muted rec-tiny rec-norm">· click Use to switch</span></h4>
-              <div id="recAltList" class="rec-alt-list"></div>
-            </div>
-
-            <div class="rec-insp-card" id="recEvidenceCard">
-              <h4>Capture context</h4>
-              <div class="rec-evidence">
-                <div class="rec-evidence-row"><b>Target</b><span id="recEvidenceTarget">—</span></div>
-                <div class="rec-evidence-row"><b>Page</b><span id="recEvidenceUrl">—</span></div>
-                <div class="rec-evidence-row"><b>Captured</b><span id="recEvidenceTime">—</span></div>
-                <div class="rec-evidence-row"><b>Context</b><span id="recEvidenceContext">—</span></div>
+            <details class="rec-insp-card rec-acc" id="recAlternativesCard" data-acc="alternatives">
+              <summary class="rec-acc-sum"><span class="rec-acc-title">Other locator suggestions <span id="recAltCount" class="rec-muted rec-tiny rec-norm"></span> <span class="rec-muted rec-tiny rec-norm">· click Use to switch</span></span><span class="rec-acc-arrow" aria-hidden="true">▸</span></summary>
+              <div class="rec-acc-body">
+                <div id="recAltList" class="rec-alt-list"></div>
               </div>
-            </div>
+            </details>
+
+            <details class="rec-insp-card rec-acc" id="recEvidenceCard" data-acc="evidence">
+              <summary class="rec-acc-sum"><span class="rec-acc-title">Capture context</span><span class="rec-acc-arrow" aria-hidden="true">▸</span></summary>
+              <div class="rec-acc-body">
+                <div class="rec-evidence">
+                  <div class="rec-evidence-row"><b>Target</b><span id="recEvidenceTarget">—</span></div>
+                  <div class="rec-evidence-row"><b>Page</b><span id="recEvidenceUrl">—</span></div>
+                  <div class="rec-evidence-row"><b>Captured</b><span id="recEvidenceTime">—</span></div>
+                  <div class="rec-evidence-row"><b>Context</b><span id="recEvidenceContext">—</span></div>
+                </div>
+              </div>
+            </details>
 
             <div id="recReplayBanner" class="rec-replay-banner">✓ <span id="recReplayBannerText"></span></div>
           </div>
@@ -622,6 +681,45 @@
         </div>
       </aside>
     </main>
+
+    <div id="recScanModal" class="rec-review-overlay rec-scan-overlay" hidden>
+      <div class="rec-review-card rec-scan-card" role="dialog" aria-modal="true" aria-labelledby="recScanTitle">
+        <div class="rec-review-head">
+          <h4 id="recScanTitle">Scan page — auto-add steps</h4>
+          <button id="recScanCloseBtn" type="button" class="rec-mini-btn" aria-label="Close">✕</button>
+        </div>
+        <div id="recScanSummary" class="rec-muted rec-tiny"></div>
+        <div class="rec-scan-options">
+          <label class="rec-scan-option"><input type="checkbox" id="recScanIncludeLinks" /> Include links</label>
+          <label class="rec-scan-option"><input type="checkbox" id="recScanFormsOnly" /> Forms only</label>
+          <label class="rec-scan-option"><input type="checkbox" id="recScanSkipExisting" checked /> Skip steps already added</label>
+          <span class="rec-scan-limit">Max 50</span>
+        </div>
+        <div id="recScanList" class="rec-review-list rec-scan-list"></div>
+        <div class="rec-review-actions">
+          <button id="recScanSelectAllBtn" type="button" class="rec-mini-btn">Select all</button>
+          <button id="recScanSelectNoneBtn" type="button" class="rec-mini-btn">Select none</button>
+          <span class="rec-grow"></span>
+          <button id="recScanCancelBtn" type="button" class="rec-btn rec-small">Cancel</button>
+          <button id="recScanAddBtn" type="button" class="rec-btn rec-small rec-primary">Add selected</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="recLocatorReview" class="rec-review-overlay" hidden>
+      <div class="rec-review-card" role="dialog" aria-modal="true" aria-labelledby="recReviewTitle">
+        <div class="rec-review-head">
+          <h4 id="recReviewTitle">Review locator before adding</h4>
+          <button id="recReviewCloseBtn" type="button" class="rec-mini-btn" aria-label="Close">✕</button>
+        </div>
+        <div id="recReviewDesc" class="rec-muted rec-tiny"></div>
+        <div id="recReviewList" class="rec-review-list"></div>
+        <div class="rec-review-actions">
+          <button id="recReviewCancelBtn" type="button" class="rec-btn rec-small">Cancel</button>
+          <button id="recReviewAddBtn" type="button" class="rec-btn rec-small rec-primary">Add step</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div id="upgradeModal" class="upgrade-modal" hidden>
@@ -643,7 +741,14 @@
   <footer class="foot">
     <a href="https://test.qafasttrack.com/challenge/index.html?utm_source=chrome_spy_lite&utm_medium=extension&utm_campaign=devicehub_challenge" target="_blank" rel="noopener">Try the DeviceHub Challenge ↗</a>
     <a href="https://qafasttrack.com/?utm_source=chrome_spy_lite&utm_medium=extension" target="_blank" rel="noopener">Explore QA FastTrack ↗</a>
-    <p class="fine">Local-only: captures stay in this browser. No page content is sent anywhere.</p>
+    <div class="legal-links">
+      <a href="../legal/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a>
+      <a href="../legal/terms-of-use.html" target="_blank" rel="noopener">Terms of Use</a>
+      <a href="../legal/cookie-policy.html" target="_blank" rel="noopener">Cookie Policy</a>
+      <a href="../legal/data-processing-addendum.html" target="_blank" rel="noopener">DPA</a>
+      <a href="../legal/subprocessors.html" target="_blank" rel="noopener">Subprocessors</a>
+    </div>
+    <p class="fine">Local-first: captures stay in this browser unless you explicitly export or save them to QA FastTrack.</p>
   </footer>
 
   <script src="recorderMapper.js"></script>
