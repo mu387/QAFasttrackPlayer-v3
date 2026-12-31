@@ -27,7 +27,7 @@ const excludeNames = new Set([
 ]);
 
 const LITE_DESCRIPTION =
-    'Advanced spy and recorder for Salesforce, ServiceNow and any website. Capture elements inside open shadow DOM and frames, verify locators, try click/type in context, record screens with voice and pointer effects, and export locator bundles/Page Objects. Page data stays local unless you explicitly export or save it.';
+    'QA spy & recorder: open shadow DOM, stable locators, step capture, recording, and QA FastTrack integration.';
 
 function copyDir(src, dest) {
     fs.mkdirSync(dest, { recursive: true });
