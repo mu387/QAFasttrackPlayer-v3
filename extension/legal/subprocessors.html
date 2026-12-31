@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>QA FastTrack Subprocessors</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 20px; background: #f8fafc; color: #0f172a;
+    font: 15px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  main { max-width: 900px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 32px; }
+  h1 { margin: 0 0 4px; font-size: 1.6rem; letter-spacing: -.02em; }
+  h2 { margin: 28px 0 10px; font-size: 1.08rem; }
+  p, li { margin: 6px 0; }
+  .meta { color: #475569; font-size: .88rem; }
+  .summary { background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 10px; padding: 14px 16px; margin: 18px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; font-size: .9rem; }
+  th, td { border: 1px solid #e2e8f0; padding: 9px 10px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 700; }
+  a { color: #0369a1; }
+  footer { margin-top: 28px; padding-top: 14px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: .85rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>QA FastTrack Subprocessors</h1>
+  <p class="meta">Effective date: December 30, 2026 · Version 1.1 · This page lists third-party subprocessors that may process Customer Content or account data on behalf of QA FastTrack.</p>
+
+  <div class="summary">
+    <strong>Note:</strong> The Chrome extension is local-first and does not send page content, locators, recordings or closed-shadow DOM data to these providers unless you explicitly save/export content to QA FastTrack or use account/payment/email features. Customer Content saved to the Services may be stored/processed by our cloud infrastructure and related service providers below.
+  </div>
+
+  <h2>Current subprocessors</h2>
+  <table>
+    <thead>
+      <tr><th>Subprocessor</th><th>Purpose</th><th>Data categories</th><th>Location</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>DigitalOcean, LLC</strong></td>
+        <td>Cloud hosting and object storage (DigitalOcean Spaces, NYC3 region)</td>
+        <td>Account data, Customer Content saved to the Services, uploaded files, server logs</td>
+        <td>United States</td>
+      </tr>
+      <tr>
+        <td><strong>Stripe, Inc.</strong></td>
+        <td>Payment processing, subscriptions, billing portal</td>
+        <td>Billing contact details, payment method metadata, transaction records (full card data processed by Stripe, not stored in the Extension)</td>
+        <td>United States / global</td>
+      </tr>
+      <tr>
+        <td><strong>Mailgun Technologies, Inc.</strong></td>
+        <td>Transactional email delivery (verification codes, password reset, service notifications)</td>
+        <td>Email address, name, message/ delivery metadata</td>
+        <td>United States</td>
+      </tr>
+      <tr>
+        <td><strong>Pusher Ltd.</strong></td>
+        <td>Realtime WebSocket notifications (queue/test updates)</td>
+        <td>Account/user identifiers, connection and event metadata</td>
+        <td>United Kingdom / United States</td>
+      </tr>
+      <tr>
+        <td><strong>Google (Chrome Web Store)</strong></td>
+        <td>Extension distribution and store installs (not a processor of extension capture data). The store is governed by Google’s policies.</td>
+        <td>Store listing/install/account metadata processed by Google</td>
+        <td>Global</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Changes and objections</h2>
+  <p>We will update this page when we add or replace subprocessors that process Customer Content. Enterprise customers may subscribe to notifications or object on reasonable grounds under our <a href="data-processing-addendum.html">Data Processing Addendum</a>. We do not sell personal information.</p>
+
+  <h2>Contact</h2>
+  <p>Questions or objections: <a href="mailto:support@qafasttrack.com">support@qafasttrack.com</a> (subject: “Subprocessors”) or <a href="mailto:privacy@qafasttrack.com">privacy@qafasttrack.com</a>.</p>
+
+  <footer>
+    <p>QA FastTrack · Subprocessors · Version 1.1 · Effective December 30, 2026</p>
+    <p>See also: <a href="privacy-policy.html">Privacy Policy</a> · <a href="terms-of-use.html">Terms of Use</a> · <a href="cookie-policy.html">Cookie Policy</a> · <a href="data-processing-addendum.html">DPA</a> · <a href="https://qafasttrack.com/">qafasttrack.com</a></p>
+  </footer>
+</main>
+</body>
+</html>

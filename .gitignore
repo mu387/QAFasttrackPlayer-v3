@@ -105,3 +105,4 @@ src/legacy_automation.js
 .env.*
 !.env.example
 exports/
+extension/dist/

@@ -207,8 +207,9 @@
             return { action: 'type', category: category || '', description: `Enter ${field || 'text'}` };
         }
         if (tag === 'input') {
+            const checked = el.checked === true || lower(el.ariaChecked) === 'true' || lower(el.ariaPressed) === 'true';
             if (type === 'checkbox') {
-                return { action: 'click', description: `Check ${clickLabelFor(el) || field || 'checkbox'}` };
+                return { action: 'click', description: `${checked ? 'Uncheck' : 'Check'} ${clickLabelFor(el) || field || 'checkbox'}` };
             }
             if (type === 'radio') {
                 return { action: 'click', description: `Select ${clickLabelFor(el) || field || 'option'}` };
@@ -222,6 +223,18 @@
             }
             if (type === 'hidden') return null;
             return { action: 'type', category: category || '', description: `Enter ${field || 'value'}` };
+        }
+        const hasAriaChecked = el.ariaChecked != null && String(el.ariaChecked) !== '';
+        const hasAriaPressed = el.ariaPressed != null && String(el.ariaPressed) !== '';
+        if (role === 'switch' || role === 'checkbox' || role === 'radio' || hasAriaChecked || hasAriaPressed) {
+            const checked = lower(el.ariaChecked) === 'true' || lower(el.ariaPressed) === 'true' || el.checked === true;
+            const label = clickLabelFor(el) || field || role || 'toggle';
+            if (role === 'radio') return { action: 'click', description: `Select ${label}` };
+            if (role === 'checkbox') return { action: 'click', description: `${checked ? 'Uncheck' : 'Check'} ${label}` };
+            return { action: 'click', description: `${checked ? 'Turn off' : 'Turn on'} ${label}` };
+        }
+        if (role === 'combobox') {
+            return { action: 'click', description: `Open ${clickLabelFor(el) || field || 'dropdown'}` };
         }
         if (tag === 'button' || role === 'button' || role === 'menuitem' || role === 'tab' || role === 'link' || tag === 'a' || tag === 'summary') {
             return { action: 'click', description: `Click ${clickLabelFor(el) || 'element'}` };
@@ -249,6 +262,7 @@
             locatorMatchCount: Number(meta.locatorMatchCount) || 0,
             locatorType: meta.locatorType || '',
             locatorReason: meta.locatorReason || 'dropped from page',
+            locatorFallback: meta.locatorFallback === true,
             iframeChain: Array.isArray(meta.iframeChain) ? meta.iframeChain : [],
             shadowChain: Array.isArray(meta.shadowChain) ? meta.shadowChain : [],
             exposureChain: [],
