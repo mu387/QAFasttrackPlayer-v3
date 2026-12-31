@@ -20,6 +20,7 @@ if (!allowed.has(variantArg)) {
 
 const excludeNames = new Set([
     'dist',
+    'store',
     'README.md',
     'build-spy-core.js',
     'build-variants.js',
