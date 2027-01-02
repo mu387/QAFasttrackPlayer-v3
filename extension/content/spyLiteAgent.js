@@ -21,148 +21,17 @@
         readyTimer: null,
     };
 
-    var quoteXpath = function (value) {
-        var text = String(value == null ? '' : value);
-        if (text.indexOf("'") < 0) return "'" + text + "'";
-        if (text.indexOf('"') < 0) return '"' + text + '"';
-        return "concat('" + text.split("'").join("', \"'\", '") + "')";
-    };
-
-    var cssEscape = function (value) {
-        return String(value == null ? '' : value).replace(/([ !"#$%&'()*+,./:;<=>?@[\\\]^`{|}~])/g, '\\$1');
-    };
-
-    var buildCss = function (element) {
-        if (element.id) return '#' + cssEscape(element.id);
-        var name = String(element.getAttribute && element.getAttribute('name') || '').trim();
-        if (name) return element.tagName.toLowerCase() + '[name="' + cssEscape(name) + '"]';
-        var classes = Array.prototype.filter.call(element.classList || [], Boolean).slice(0, 2);
-        var part = String(element.tagName || '').toLowerCase();
-        if (classes.length) part += '.' + classes.map(cssEscape).join('.');
-        return part;
-    };
-
-    var buildUniqueCss = function (element) {
-        if (!element || element.nodeType !== Node.ELEMENT_NODE) return buildCss(element);
-        var rootNode = null;
-        try { rootNode = element.getRootNode && element.getRootNode(); } catch (_) { rootNode = null; }
-        var scope = rootNode && rootNode.querySelectorAll ? rootNode : document;
-        var isUnique = function (selector) {
-            try {
-                var matches = Array.prototype.slice.call(scope.querySelectorAll(selector));
-                return matches.length === 1 && matches[0] === element;
-            } catch (_) { return false; }
-        };
-        var escapeAttr = function (value) { return String(value == null ? '' : value).replace(/["\\]/g, '\\$&'); };
-        var isVolatileId = function (id) {
-            var text = String(id || '').trim();
-            if (!text) return true;
-            if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text)) return true;
-            if (/^[0-9a-f]{10,}$/i.test(text)) return true;
-            return /^\d{6,}$/.test(text);
-        };
-        var tag = String(element.tagName || '').toLowerCase();
-        if (!tag) return '';
-        var attrs = ['data-test-id', 'data-testid', 'slot', 'aria-label', 'name', 'placeholder', 'title', 'role'];
-        for (var i = 0; i < attrs.length; i += 1) {
-            var attr = attrs[i];
-            var value = String((element.getAttribute && element.getAttribute(attr)) || '').trim();
-            if (!value) continue;
-            var candidate = tag + '[' + attr + '="' + escapeAttr(value) + '"]';
-            if (isUnique(candidate)) return candidate;
-        }
-        var id = String(element.id || '').trim();
-        if (id && !isVolatileId(id)) {
-            var idCandidate = '#' + cssEscape(id);
-            if (isUnique(idCandidate)) return idCandidate;
-        }
-        var nthOfType = function (node) {
-            var index = 1;
-            var sibling = node.previousElementSibling;
-            while (sibling) {
-                if (sibling.tagName === node.tagName) index += 1;
-                sibling = sibling.previousElementSibling;
-            }
-            return index;
-        };
-        var segmentFor = function (node) {
-            var segment = String(node.tagName || '').toLowerCase();
-            var nodeClasses = Array.prototype.filter.call(node.classList || [], Boolean).slice(0, 2);
-            if (nodeClasses.length) segment += '.' + nodeClasses.map(cssEscape).join('.');
-            if (node.parentElement) {
-                var sameTag = Array.prototype.filter.call(node.parentElement.children || [], function (sibling) {
-                    return sibling.tagName === node.tagName;
-                }).length;
-                if (sameTag > 1) segment += ':nth-of-type(' + nthOfType(node) + ')';
-            }
-            return segment;
-        };
-        var parts = [];
-        var node = element;
-        while (node && node.nodeType === Node.ELEMENT_NODE && parts.length < 12) {
-            parts.unshift(segmentFor(node));
-            var candidatePath = parts.join(' > ');
-            if (isUnique(candidatePath)) return candidatePath;
-            node = node.parentElement;
-        }
-        return parts.join(' > ') || buildCss(element);
-    };
-
-    var shadowHostsFor = function (element) {
-        var hosts = [];
-        var node = element;
-        while (node) {
-            var root = null;
-            try { root = node.getRootNode && node.getRootNode(); } catch (_) { root = null; }
-            var host = root && root.host;
-            if (!host || host === node) break;
-            hosts.unshift(buildUniqueCss(host));
-            node = host;
-        }
-        return hosts;
-    };
+    var domCtx = window.qaDomContext || window.__qaDomContext;
+    if (!domCtx) throw new Error('QA shared DOM context module is not loaded.');
 
     var frameDescriptor = function (element, index) {
-        var label = 'Iframe ' + (index + 1);
-        var id = String(element.id || '').trim();
-        var name = String((element.getAttribute && element.getAttribute('name')) || '').trim();
-        var descriptor;
-        if (id) descriptor = { label: label, kind: 'xpath', selector: '//*[@id=' + quoteXpath(id) + ']' };
-        else if (name) descriptor = { label: label, kind: 'xpath', selector: '//*[@name=' + quoteXpath(name) + ']' };
-        else descriptor = { label: label, kind: 'css', selector: buildCss(element) };
-        return {
-            label: descriptor.label,
-            kind: descriptor.kind,
-            selector: descriptor.selector,
-            cssSelector: buildUniqueCss(element),
-            shadowHosts: shadowHostsFor(element),
-        };
+        var descriptor = domCtx.frameDescriptor(element);
+        descriptor.label = 'Iframe ' + (index + 1);
+        return descriptor;
     };
 
     var collectFrames = function () {
-        var frames = [];
-        var visited = new Set();
-        var visit = function (root) {
-            if (!root || visited.has(root)) return;
-            visited.add(root);
-            var elements = [];
-            try { elements = Array.prototype.slice.call(root.querySelectorAll ? root.querySelectorAll('*') : []); } catch (_) { elements = []; }
-            elements.forEach(function (element) {
-                var shadow = null;
-                try { shadow = element.shadowRoot; } catch (_) { shadow = null; }
-                if (shadow) visit(shadow);
-                var tag = element.tagName;
-                if (tag === 'IFRAME' || tag === 'FRAME') frames.push(element);
-            });
-        };
-        visit(document);
-        try {
-            var closedRoots = window.__qaClosedShadowRoots;
-            if (closedRoots && typeof closedRoots.forEach === 'function') {
-                closedRoots.forEach(function (root) { visit(root); });
-            }
-        } catch (_) {}
-        return frames;
+        return domCtx.collectFrameElements(document);
     };
 
     var syncChildren = function () {

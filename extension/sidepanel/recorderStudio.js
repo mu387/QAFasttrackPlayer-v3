@@ -6,6 +6,8 @@
         studio: $('recorderStudio'),
         backToSpyBtn: $('recBackToSpyBtn'),
         accountBadge: $('recAccountBadge'),
+        brandSub: document.querySelector('#recorderStudio .rec-brand-sub'),
+        targetRow: document.querySelector('#recorderStudio .rec-target-row'),
         testName: $('recTestName'),
         projectSelect: $('recProjectSelect'),
         componentName: $('recComponentName'),
@@ -20,7 +22,6 @@
         saveDraftBtn: $('recSaveDraftBtn'),
         copyJsonBtn: $('recCopyJsonBtn'),
         saveComponentBtn: $('recSaveComponentBtn'),
-        saveAndTestBtn: $('recSaveAndTestBtn'),
         stateBadge: $('recStateBadge'),
         stateDot: $('recStateDot'),
         stateLabel: $('recStateLabel'),
@@ -30,6 +31,11 @@
         showStepDetailsToggle: $('recShowStepDetailsToggle'),
         clearStepsBtn: $('recClearStepsBtn'),
         downloadBtn: $('recDownloadBtn'),
+        replayAllBtn: $('recReplayAllBtn'),
+        replayAllBanner: $('recReplayAllBanner'),
+        replayAllBannerText: $('recReplayAllBannerText'),
+        moveUpBtn: $('recMoveUpBtn'),
+        moveDownBtn: $('recMoveDownBtn'),
         stepCount: $('recStepCount'),
         verifiedCount: $('recVerifiedCount'),
         needsReplayCount: $('recNeedsReplayCount'),
@@ -48,6 +54,8 @@
         inspectorTitle: $('recInspectorTitle'),
         inspectorSubtitle: $('recInspectorSubtitle'),
         stepStatusBadge: $('recStepStatusBadge'),
+        inspMoveUpBtn: $('recInspMoveUpBtn'),
+        inspMoveDownBtn: $('recInspMoveDownBtn'),
         closeDrawerBtn: $('recCloseDrawerBtn'),
         stepValidationBox: $('recStepValidationBox'),
         stepDescInput: $('recStepDescInput'),
@@ -125,6 +133,12 @@
         'switchToPath', 'defaultContext', 'wait',
     ];
 
+    const LOCAL_KEYWORDS = [
+        'click', 'doubleClick', 'rightClick', 'sendKeys', 'sendKey', 'clearInput',
+        'select', 'hoverElement', 'navigate', 'scrollToText', 'scrollToElement',
+        'wait', 'exist', 'validateElement',
+    ].map((name, index) => ({ id: index + 1, name, source: 'global', ref: `g:${index + 1}` }));
+
     const rec = {
         account: null,
         accountKey: '',
@@ -162,6 +176,13 @@
         showStepDetails: false,
         expandedSection: null,
         pendingSaveGate: null,
+        replayAll: {
+            running: false,
+            cancel: false,
+            index: 0,
+            total: 0,
+            currentId: null,
+        },
         scanCandidates: [],
         scanSelection: new Set(),
         scanVisibleIndices: [],
@@ -174,11 +195,22 @@
     const recApi = () => window.__qaRecorderApi || null;
     const sideBridge = () => window.__qaSidepanelBridge || {};
     const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const isReplayAllRunning = () => !!(rec.replayAll && rec.replayAll.running);
 
     const isQaAccount = account => !!(
         account
         && (account.kind === 'qafasttrack' || account.provider === 'qafasttrack' || account.integration === true)
     );
+
+    const isBusinessLicenseExpired = account => {
+        if (!account || isQaAccount(account)) return false;
+        const license = account.license;
+        if (!license) return false;
+        return license.active === false && String(license.plan || '').startsWith('business');
+    };
+
+    const canUseRecorder = account => isQaAccount(account)
+        || !!(account && account.plan === 'business' && account.verified && !isBusinessLicenseExpired(account));
 
     const accountKeyFor = account => `${(account && account.email) || ''}:${(account && account.token) || ''}`;
 
@@ -270,13 +302,24 @@
     const clearSaveResult = () => showSaveResult('', 'ok');
 
     const updateAccountBadge = () => {
-        if (!ui.accountBadge) return;
+        const qa = isQaAccount(rec.account);
         const email = rec.account && rec.account.email ? rec.account.email : '';
-        ui.accountBadge.textContent = 'QA FastTrack client';
-        ui.accountBadge.title = email ? `Signed in as ${email}` : 'QA FastTrack client';
+        if (ui.accountBadge) {
+            ui.accountBadge.textContent = qa ? 'QA FastTrack client' : 'Business · Local recorder';
+            ui.accountBadge.title = email ? `Signed in as ${email}` : (qa ? 'QA FastTrack client' : 'Business · Local recorder');
+        }
+        if (ui.brandSub) ui.brandSub.textContent = qa ? 'QA FastTrack · Live session' : 'Local recording session';
+        if (ui.targetRow) ui.targetRow.hidden = !qa;
+        if (ui.saveComponentBtn) ui.saveComponentBtn.hidden = !qa;
     };
 
     const selectedStep = () => rec.steps.find(step => step.id === rec.selectedId) || null;
+
+    const blurInspectorFocus = () => {
+        if (!ui.inspector) return;
+        const active = document.activeElement;
+        if (active && ui.inspector.contains(active) && typeof active.blur === 'function') active.blur();
+    };
 
     const selectedProject = () => rec.projects.find(project => Number(project.id) === Number(rec.projectId)) || null;
 
@@ -311,6 +354,7 @@
         out.xpath = String(out.xpath || '');
         out.locatorKind = String(out.locatorKind || '');
         out.locatorScore = Number(out.locatorScore) || 0;
+        out.locatorStability = String(out.locatorStability || '');
         out.locatorUnique = out.locatorUnique === true;
         out.locatorMatchCount = Number(out.locatorMatchCount) || 0;
         out.locatorType = String(out.locatorType || '');
@@ -369,6 +413,7 @@
         if (keyword === 'navigate') return 'https://example.com/path';
         if (keyword === 'sendkeys') return 'Text to type';
         if (keyword === 'sendkey') return 'Action (e.g. clear, selectAll, enter)';
+        if (String(step && step.xpath || '').includes('{{var}}')) return 'Value for {{var}}';
         return 'No value for this action';
     };
 
@@ -551,6 +596,12 @@
     };
 
     const updateCatalogUi = () => {
+        if (!isQaAccount(rec.account)) {
+            if (ui.catalogHint) ui.catalogHint.textContent = 'Local recorder session — no project catalog needed.';
+            fillDatalist(ui.pageSuggestions, []);
+            fillDatalist(ui.featureSuggestions, []);
+            return;
+        }
         if (!rec.projectId) {
             if (ui.catalogHint) ui.catalogHint.textContent = 'Select a project to load page / feature suggestions.';
             fillDatalist(ui.pageSuggestions, []);
@@ -579,6 +630,14 @@
     };
 
     const evaluateTarget = () => {
+        if (!isQaAccount(rec.account)) {
+            return {
+                errors: [],
+                warnings: [],
+                hardBlock: false,
+                canSave: !rec.saving && rec.steps.length > 0,
+            };
+        }
         const projectId = Number(rec.projectId) || 0;
         const page = ui.pageInput.value.trim();
         const feature = ui.featureInput.value.trim();
@@ -709,7 +768,6 @@
         }
         const canSave = target.canSave && rec.steps.length > 0;
         if (ui.saveComponentBtn) ui.saveComponentBtn.disabled = !canSave;
-        if (ui.saveAndTestBtn) ui.saveAndTestBtn.disabled = !canSave;
     };
 
     const updateTargetUi = () => {
@@ -724,6 +782,11 @@
         const feature = ui.featureInput.value.trim();
         rec.exists.seq += 1;
         const seq = rec.exists.seq;
+        if (!isQaAccount(rec.account)) {
+            rec.exists = { exists: null, checking: false, error: '', seq };
+            updateTargetUi();
+            return;
+        }
         if (!projectId || !page || !feature || page.length > 255 || feature.length > 20) {
             rec.exists = { exists: null, checking: false, error: '', seq };
             updateTargetUi();
@@ -770,7 +833,7 @@
         rec.exists = { exists: null, checking: false, error: '', seq: rec.exists.seq };
         updateCatalogUi();
         updateTargetUi();
-        if (!id) return;
+        if (!isQaAccount(rec.account) || !id) return;
         const api = qaApi();
         if (!api || typeof api.componentCatalog !== 'function') {
             rec.catalogError = 'QA FastTrack API unavailable.';
@@ -809,6 +872,14 @@
     const ensureMetadata = async () => {
         if (rec.metadataLoaded) return;
         if (rec.metadataLoading) return rec.metadataLoading;
+        if (!isQaAccount(rec.account)) {
+            rec.projects = [];
+            rec.keywords = LOCAL_KEYWORDS.map(item => ({ ...item }));
+            rec.helpers = COMMON_HELPER_NAMES.map((name, index) => ({ id: index + 1, name }));
+            rec.metadataLoaded = true;
+            populateHelperPresets();
+            return;
+        }
         const api = qaApi();
         if (!api) return;
         rec.metadataLoading = (async () => {
@@ -832,6 +903,12 @@
 
     const populateProjectSelect = () => {
         if (!ui.projectSelect) return;
+        if (!isQaAccount(rec.account)) {
+            ui.projectSelect.innerHTML = '<option value="">Local recorder</option>';
+            rec.projectId = null;
+            syncComponentName();
+            return;
+        }
         ui.projectSelect.innerHTML = '';
         const placeholder = document.createElement('option');
         placeholder.value = '';
@@ -859,17 +936,19 @@
         }
         const draft = stored && stored.recorderDrafts;
         const savedProjectId = Number(stored && stored.qaSelectedProject) || null;
+        const qa = isQaAccount(rec.account);
         let restored = false;
         if (draft && typeof draft === 'object' && (!draft.accountEmail || draft.accountEmail === (rec.account && rec.account.email))) {
             ui.testName.value = String(draft.testName || '');
-            ui.pageInput.value = String(draft.page || '');
-            ui.featureInput.value = String(draft.feature || '');
+            if (ui.testName.value === 'Recorded test') ui.testName.value = 'Recorded script';
+            ui.pageInput.value = qa ? String(draft.page || '') : '';
+            ui.featureInput.value = qa ? String(draft.feature || '') : '';
             rec.steps = Array.isArray(draft.steps)
                 ? draft.steps.map(normalizeLoadedStep).filter(Boolean)
                 : [];
             rec.ingestedIds = new Set(rec.steps.map(step => step.rawId || step.id).filter(Boolean));
-            rec.projectId = Number(draft.projectId) || savedProjectId || null;
-            rec.componentId = Number(draft.componentId) || null;
+            rec.projectId = qa ? (Number(draft.projectId) || savedProjectId || null) : null;
+            rec.componentId = qa ? (Number(draft.componentId) || null) : null;
             rec.reviewOnAdd = draft.reviewOnAdd === true;
             rec.showStepDetails = draft.showStepDetails === true;
             restored = true;
@@ -878,10 +957,10 @@
         if (!restored) {
             rec.steps = [];
             rec.ingestedIds = new Set();
-            ui.testName.value = 'Recorded test';
+            ui.testName.value = 'Recorded script';
             ui.pageInput.value = '';
             ui.featureInput.value = '';
-            rec.projectId = savedProjectId || null;
+            rec.projectId = qa ? (savedProjectId || null) : null;
             rec.componentId = null;
             rec.reviewOnAdd = false;
             rec.showStepDetails = false;
@@ -890,21 +969,23 @@
         }
         if (ui.reviewOnAddToggle) ui.reviewOnAddToggle.checked = rec.reviewOnAdd === true;
         if (ui.showStepDetailsToggle) ui.showStepDetailsToggle.checked = rec.showStepDetails === true;
-        if (!rec.projects.some(project => Number(project.id) === Number(rec.projectId))) {
+        if (!qa) rec.projectId = null;
+        else if (!rec.projects.some(project => Number(project.id) === Number(rec.projectId))) {
             rec.projectId = rec.projects[0] ? Number(rec.projects[0].id) : null;
         }
         syncComponentName();
         rec.selectedId = null;
         ui.mainArea.classList.remove('editing');
+        blurInspectorFocus();
         ui.inspector.setAttribute('aria-hidden', 'true');
     };
 
     const persistDraft = (immediate) => {
         clearTimeout(rec.draftTimer);
-        if (!rec.account || !isQaAccount(rec.account)) return;
+        if (!rec.account || !canUseRecorder(rec.account)) return;
         setSaveState('Saving draft…', 'unsaved');
         const write = async () => {
-            if (!rec.account || !isQaAccount(rec.account)) return;
+            if (!rec.account || !canUseRecorder(rec.account)) return;
             const payload = {
                 accountEmail: rec.account.email || '',
                 testName: ui.testName.value.trim(),
@@ -930,7 +1011,7 @@
     };
 
     const bootAccount = async () => {
-        if (!rec.account || !isQaAccount(rec.account)) return;
+        if (!rec.account || !canUseRecorder(rec.account)) return;
         if (rec.bootedKey === rec.accountKey && rec.metadataLoaded) return;
         if (rec.bootPromise) return rec.bootPromise;
         const token = ++rec.bootToken;
@@ -947,7 +1028,7 @@
                 renderSteps();
                 updateStats();
                 updateRecordUi();
-                if (rec.projectId) {
+                if (isQaAccount(rec.account) && rec.projectId) {
                     loadCatalog(rec.projectId);
                     scheduleExistsCheck();
                 }
@@ -959,12 +1040,13 @@
     };
 
     const syncAccount = account => {
-        const qa = isQaAccount(account);
-        if (!qa) {
+        const usable = canUseRecorder(account);
+        if (!usable) {
             resetWorkspaceState();
             rec.account = null;
             rec.accountKey = '';
             rec.workspaceActive = false;
+            updateAccountBadge();
             syncDragMode();
             return;
         }
@@ -974,6 +1056,7 @@
         rec.accountKey = key;
         updateAccountBadge();
         if (changed) {
+            resetReplayAllState();
             rec.bootedKey = '';
             rec.bootToken += 1;
             rec.bootPromise = null;
@@ -1020,6 +1103,7 @@
 
     const deactivate = () => {
         rec.workspaceActive = false;
+        if (rec.replayAll && rec.replayAll.running) rec.replayAll.cancel = true;
         if (rec.active) stopRecording();
         else persistDraft(true);
         syncDragMode();
@@ -1046,7 +1130,7 @@
                     dragModePort = null;
                     // Service worker restarted while the side panel is still open: re-arm pick mode.
                     setTimeout(() => {
-                        if (rec.workspaceActive && isQaAccount(rec.account) && !rec.active) syncDragMode();
+                        if (rec.workspaceActive && canUseRecorder(rec.account) && !rec.active) syncDragMode();
                     }, 250);
                 });
             }
@@ -1056,7 +1140,7 @@
     };
 
     const syncDragMode = async () => {
-        const desired = !!(rec.workspaceActive && isQaAccount(rec.account) && !rec.active);
+        const desired = !!(rec.workspaceActive && canUseRecorder(rec.account) && !rec.active);
         let tabId = 0;
         if (desired) {
             try {
@@ -1081,6 +1165,7 @@
         rec.paused = false;
         rec.tabId = null;
         rec.runId = 0;
+        resetReplayAllState();
         rec.steps = [];
         rec.selectedId = null;
         rec.ingestedIds = new Set();
@@ -1121,7 +1206,6 @@
         }
         clearSaveResult();
         if (ui.saveComponentBtn) ui.saveComponentBtn.disabled = true;
-        if (ui.saveAndTestBtn) ui.saveAndTestBtn.disabled = true;
         closeDrawer();
         updateStats();
         updateRecordUi();
@@ -1129,15 +1213,45 @@
 
     const updateRecordUi = () => {
         if (!ui.stateBadge) return;
+        const replayAllRunning = isReplayAllRunning();
         let cls = 'rec-badge rec-idle';
         if (rec.active && rec.paused) cls = 'rec-badge rec-gold rec-paused';
         else if (rec.active) cls = 'rec-badge rec-red';
         ui.stateBadge.className = cls;
         ui.stateLabel.textContent = rec.active ? (rec.paused ? 'Paused' : 'Recording') : 'Idle';
         ui.recordToggleBtn.textContent = rec.active ? '■ Stop' : '● Start recording';
-        if (ui.scanPageBtn) ui.scanPageBtn.disabled = !!rec.active;
-        ui.pauseBtn.disabled = !rec.active;
+        ui.recordToggleBtn.disabled = replayAllRunning;
+        if (ui.scanPageBtn) ui.scanPageBtn.disabled = !!rec.active || replayAllRunning;
+        ui.pauseBtn.disabled = !rec.active || replayAllRunning;
         ui.pauseBtn.textContent = rec.paused ? '▶ Resume' : '⏸ Pause';
+    };
+
+    const updateStepMoveUi = () => {
+        const index = rec.steps.findIndex(step => step.id === rec.selectedId);
+        const locked = isReplayAllRunning() || index < 0;
+        const upDisabled = locked || index <= 0;
+        const downDisabled = locked || index >= rec.steps.length - 1;
+        if (ui.moveUpBtn) ui.moveUpBtn.disabled = upDisabled;
+        if (ui.moveDownBtn) ui.moveDownBtn.disabled = downDisabled;
+        if (ui.inspMoveUpBtn) ui.inspMoveUpBtn.disabled = upDisabled;
+        if (ui.inspMoveDownBtn) ui.inspMoveDownBtn.disabled = downDisabled;
+    };
+
+    const updateReplayAllUi = () => {
+        if (ui.replayAllBtn) {
+            const state = rec.replayAll || {};
+            const running = state.running === true;
+            ui.replayAllBtn.classList.toggle('rec-danger', running);
+            ui.replayAllBtn.classList.toggle('rec-play', !running);
+            ui.replayAllBtn.textContent = running
+                ? (state.cancel ? 'Stopping…' : '■ Stop replay')
+                : '▶ Replay all';
+            ui.replayAllBtn.disabled = running ? state.cancel === true : rec.steps.length === 0;
+        }
+        if (ui.clearStepsBtn) ui.clearStepsBtn.disabled = isReplayAllRunning();
+        if (ui.addStepBtn) ui.addStepBtn.disabled = isReplayAllRunning();
+        updateStepMoveUi();
+        updateRecordUi();
     };
 
     const buildChip = (className, text) => {
@@ -1150,8 +1264,10 @@
 
     const buildStepRow = (step, index) => {
         const showDetails = rec.showStepDetails === true;
+        const replayAllRunning = isReplayAllRunning();
+        const isReplayingStep = replayAllRunning && rec.replayAll && rec.replayAll.currentId === step.id;
         const row = document.createElement('div');
-        row.className = `rec-step-row${rec.selectedId === step.id ? ' selected' : ''}${showDetails ? '' : ' rec-slim'}`;
+        row.className = `rec-step-row${rec.selectedId === step.id ? ' selected' : ''}${showDetails ? '' : ' rec-slim'}${isReplayingStep ? ' replaying' : ''}`;
         row.dataset.stepId = step.id;
         const grade = locatorGradeForStep(step);
         if (!showDetails && String(step.xpath || '').trim()) {
@@ -1217,6 +1333,7 @@
         replay.className = 'rec-replay-btn';
         replay.title = 'Replay this step';
         replay.textContent = '▶';
+        replay.disabled = replayAllRunning;
         replay.addEventListener('click', event => {
             event.stopPropagation();
             selectStep(step.id);
@@ -1227,38 +1344,13 @@
         const actions = document.createElement('div');
         actions.className = 'rec-row-actions';
 
-        const up = document.createElement('button');
-        up.type = 'button';
-        up.className = 'rec-row-btn';
-        up.title = 'Move step up';
-        up.setAttribute('aria-label', 'Move step up');
-        up.textContent = '↑';
-        up.disabled = index <= 0;
-        up.addEventListener('click', event => {
-            event.stopPropagation();
-            moveStep(step.id, -1);
-        });
-        actions.appendChild(up);
-
-        const down = document.createElement('button');
-        down.type = 'button';
-        down.className = 'rec-row-btn';
-        down.title = 'Move step down';
-        down.setAttribute('aria-label', 'Move step down');
-        down.textContent = '↓';
-        down.disabled = index >= rec.steps.length - 1;
-        down.addEventListener('click', event => {
-            event.stopPropagation();
-            moveStep(step.id, 1);
-        });
-        actions.appendChild(down);
-
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.className = 'rec-row-btn rec-row-remove';
         remove.title = 'Remove step';
         remove.setAttribute('aria-label', 'Remove step');
         remove.textContent = '✕';
+        remove.disabled = replayAllRunning;
         remove.addEventListener('click', event => {
             event.stopPropagation();
             removeStep(step.id);
@@ -1273,6 +1365,7 @@
     };
 
     const moveStep = (id, delta) => {
+        if (isReplayAllRunning()) return;
         const index = rec.steps.findIndex(step => step.id === id);
         if (index < 0) return;
         const next = index + delta;
@@ -1290,11 +1383,17 @@
         }
     };
 
+    const moveSelectedStep = delta => {
+        if (isReplayAllRunning() || !rec.selectedId) return;
+        moveStep(rec.selectedId, delta);
+    };
+
     const removeStep = id => {
+        if (isReplayAllRunning()) return;
         const index = rec.steps.findIndex(step => step.id === id);
         if (index < 0) return;
         rec.steps.splice(index, 1);
-        if (rec.selectedId === id) closeDrawer();
+        if (rec.selectedId === id) closeDrawer({ clearSelection: true });
         else renderSteps();
         updateTargetUi();
         updateStats();
@@ -1354,7 +1453,7 @@
     };
 
     const insertDroppedStep = async (raw, insertIndex, description, note) => {
-        if (!isQaAccount(rec.account)) return;
+        if (!canUseRecorder(rec.account)) return;
         await ensureMetadata().catch(() => {});
         const map = mapper();
         if (!map || typeof map.mapRawActionToStep !== 'function') {
@@ -1426,7 +1525,7 @@
         const source = raw || {};
         const list = [];
         const seen = new Set();
-        const add = (selector, type, score, unique, matchCount, reason, fallback) => {
+        const add = (selector, type, score, unique, matchCount, reason, fallback, stability) => {
             const text = String(selector || '').trim();
             if (!text || seen.has(text)) return;
             seen.add(text);
@@ -1435,6 +1534,7 @@
                 selector: text,
                 type: String(type || locatorKindFor(text)),
                 score: numericScore || stepScore({ xpath: text, locatorScore: 0 }),
+                stability: String(stability || ''),
                 unique: unique === true || Number(matchCount) === 1,
                 matchCount: Number(matchCount) || 0,
                 reason: String(reason || ''),
@@ -1443,10 +1543,11 @@
         };
         add(source.locator, source.locatorType || source.locatorKind, source.locatorScore,
             source.locatorUnique, source.locatorMatchCount, source.locatorReason,
-            source.locatorFallback === true || /fallback/i.test(String(source.locatorReason || '')));
+            source.locatorFallback === true || /fallback/i.test(String(source.locatorReason || '')),
+            source.locatorStability);
         (source.alternatives || []).forEach(alt => {
             if (!alt || !alt.selector) return;
-            add(alt.selector, alt.type, alt.score, alt.unique, alt.matchCount, alt.reason, alt.fallback === true);
+            add(alt.selector, alt.type, alt.score, alt.unique, alt.matchCount, alt.reason, alt.fallback === true, alt.stability);
         });
         return list;
     };
@@ -1532,11 +1633,13 @@
                 matchCount: Number(raw.locatorMatchCount) || 0,
                 reason: raw.locatorReason || 'previous locator',
                 fallback: raw.locatorFallback === true,
+                stability: raw.locatorStability || '',
             };
             raw.locator = chosen.selector;
             raw.locatorKind = locatorKindFor(chosen.selector);
             raw.locatorType = chosen.type;
             raw.locatorScore = chosen.score;
+            raw.locatorStability = chosen.stability || '';
             raw.locatorUnique = chosen.unique;
             raw.locatorMatchCount = chosen.matchCount;
             raw.locatorReason = chosen.reason || 'selected before add';
@@ -1547,13 +1650,14 @@
                     selector: item.selector,
                     type: item.type,
                     score: item.score,
+                    stability: item.stability,
                     unique: item.unique,
                     matchCount: item.matchCount,
                     reason: item.reason,
                     fallback: item.fallback,
                 }));
-            if (old.selector) alternatives.unshift(old);
-            raw.alternatives = alternatives.slice(0, 8);
+            if (old.selector && !alternatives.some(item => item.selector === old.selector)) alternatives.unshift(old);
+            raw.alternatives = alternatives;
         }
         const { insertIndex, description, note } = pending;
         closeLocatorReview();
@@ -1711,8 +1815,9 @@
     };
 
     const runPageScan = async () => {
-        if (!isQaAccount(rec.account)) {
-            showReplayBanner(false, 'Sign in with a QA FastTrack client account to scan the page.');
+        if (isReplayAllRunning()) return;
+        if (!canUseRecorder(rec.account)) {
+            showReplayBanner(false, 'Sign in with a Business or QA FastTrack client account to scan the page.');
             return;
         }
         if (rec.active) {
@@ -1754,7 +1859,7 @@
     };
 
     const insertScannedSteps = async (selectedCandidates, allowDuplicates) => {
-        if (!isQaAccount(rec.account) || !selectedCandidates.length) return;
+        if (!canUseRecorder(rec.account) || !selectedCandidates.length) return;
         await ensureMetadata().catch(() => {});
         const map = mapper();
         const lib = dropLib();
@@ -1865,7 +1970,7 @@
     const pickedTokens = new Set();
 
     const handleElementPicked = async metadata => {
-        if (!isQaAccount(rec.account) || !metadata) return;
+        if (!canUseRecorder(rec.account) || !metadata) return;
         const token = String(metadata.token || '').trim();
         if (token) {
             if (pickedTokens.has(token)) return;
@@ -1881,7 +1986,7 @@
     };
 
     const handleStepsDragOver = event => {
-        if (!isQaAccount(rec.account)) return;
+        if (!canUseRecorder(rec.account)) return;
         if (!event.dataTransfer) return;
         event.preventDefault();
         try { event.dataTransfer.dropEffect = 'copy'; } catch (_) {}
@@ -1899,7 +2004,7 @@
         event.preventDefault();
         const insertIndex = dropInsertIndex == null ? rec.steps.length : dropInsertIndex;
         clearDropMarks();
-        if (!isQaAccount(rec.account)) return;
+        if (!canUseRecorder(rec.account)) return;
         const dt = event.dataTransfer;
         const lib = dropLib();
         if (!dt || !lib) return;
@@ -2008,6 +2113,7 @@
         if (ui.verifiedCount) ui.verifiedCount.textContent = String(verified);
         if (ui.needsReplayCount) ui.needsReplayCount.textContent = String(needs);
         if (ui.avgScore) ui.avgScore.textContent = avg == null ? '—' : String(avg);
+        updateReplayAllUi();
     };
 
     const renderStepErrors = step => {
@@ -2120,6 +2226,7 @@
                 selector: step.xpath,
                 type: step.locatorType || step.locatorKind || locatorKindFor(step.xpath),
                 score: stepScore(step),
+                stability: step.locatorStability || '',
                 unique: step.locatorUnique === true,
                 matchCount: Number(step.locatorMatchCount) || 0,
                 reason: step.locatorReason || 'captured locator',
@@ -2132,6 +2239,7 @@
                 selector: alt.selector,
                 type: alt.type || locatorKindFor(alt.selector),
                 score: Number(alt.score) || 0,
+                stability: alt.stability || '',
                 unique: alt.unique === true,
                 matchCount: Number(alt.matchCount) || 0,
                 reason: alt.reason || '',
@@ -2166,7 +2274,13 @@
             else if (item.matchCount > 1) matches.textContent = `${item.matchCount} matches`;
             else if (item.matchCount === 1 || item.unique) matches.textContent = '1 match';
             else matches.textContent = item.reason || 'not verified';
-            meta.append(type, score, matches);
+            meta.append(type, score);
+            if (item.stability) {
+                const stability = document.createElement('span');
+                stability.textContent = item.stability;
+                meta.append(stability);
+            }
+            meta.append(matches);
             left.append(code, meta);
             const button = document.createElement('button');
             button.type = 'button';
@@ -2190,6 +2304,7 @@
             selector: step.xpath,
             type: step.locatorType || step.locatorKind || locatorKindFor(step.xpath),
             score: stepScore(step),
+            stability: step.locatorStability || '',
             unique: step.locatorUnique === true,
             matchCount: Number(step.locatorMatchCount) || 0,
             reason: step.locatorReason || '',
@@ -2202,6 +2317,7 @@
         step.locatorKind = locatorKindFor(alt.selector);
         step.locatorType = alt.type || step.locatorKind;
         step.locatorScore = Number(alt.score) || 0;
+        step.locatorStability = alt.stability || '';
         step.locatorUnique = alt.unique === true;
         step.locatorMatchCount = Number(alt.matchCount) || (alt.unique === true ? 1 : 0);
         step.locatorReason = alt.reason || 'selected suggestion';
@@ -2330,11 +2446,12 @@
         const step = rec.steps.find(item => item.id === id);
         if (!step) return;
         const changed = rec.selectedId !== id;
-        if (changed) rec.expandedSection = null;
+        if (changed) rec.expandedSection = 'description';
         rec.selectedId = id;
         ui.mainArea.classList.add('editing');
         ui.inspector.setAttribute('aria-hidden', 'false');
         renderSteps();
+        updateStepMoveUi();
         renderInspector(step);
         if (changed && ui.inspBody) {
             ui.inspBody.scrollTop = 0;
@@ -2344,12 +2461,15 @@
         }
     };
 
-    const closeDrawer = () => {
-        rec.selectedId = null;
+    const closeDrawer = options => {
+        const opts = options || {};
+        if (opts.clearSelection === true) rec.selectedId = null;
         rec.expandedSection = null;
         if (ui.mainArea) ui.mainArea.classList.remove('editing');
+        blurInspectorFocus();
         if (ui.inspector) ui.inspector.setAttribute('aria-hidden', 'true');
         renderSteps();
+        updateStepMoveUi();
     };
 
     const hideReplayBanner = () => {
@@ -2363,6 +2483,30 @@
         const first = ui.replayBanner.firstChild;
         if (first && first.nodeType === Node.TEXT_NODE) first.textContent = ok ? '✓ ' : '✗ ';
         ui.replayBannerText.textContent = text || '';
+    };
+
+    const hideReplayAllBanner = () => {
+        if (!ui.replayAllBanner) return;
+        ui.replayAllBanner.hidden = true;
+        ui.replayAllBanner.classList.remove('rec-ok', 'rec-warn', 'rec-bad');
+        if (ui.replayAllBannerText) ui.replayAllBannerText.textContent = '';
+    };
+
+    const showReplayAllBanner = (kind, text) => {
+        if (!ui.replayAllBanner) return;
+        ui.replayAllBanner.hidden = false;
+        ui.replayAllBanner.classList.remove('rec-ok', 'rec-warn', 'rec-bad');
+        if (kind === 'ok') ui.replayAllBanner.classList.add('rec-ok');
+        else if (kind === 'warn') ui.replayAllBanner.classList.add('rec-warn');
+        else if (kind === 'bad') ui.replayAllBanner.classList.add('rec-bad');
+        if (ui.replayAllBannerText) ui.replayAllBannerText.textContent = text || '';
+    };
+
+    const resetReplayAllState = () => {
+        if (rec.replayAll && rec.replayAll.running) rec.replayAll.cancel = true;
+        rec.replayAll = { running: false, cancel: false, index: 0, total: 0, currentId: null };
+        hideReplayAllBanner();
+        updateReplayAllUi();
     };
 
     const addHelperToken = (target, token) => {
@@ -2434,8 +2578,16 @@
         persistDraft();
     };
 
-    const stepReplayPayload = step => ({
-        locator: step.xpath || '',
+    const resolveLocatorVariables = step => {
+        const map = mapper();
+        if (!map || typeof map.resolveLocatorTemplate !== 'function') {
+            return { ok: false, hasVar: false, locator: '', error: 'Recorder mapper is unavailable.' };
+        }
+        return map.resolveLocatorTemplate(step && step.xpath, step && step.value);
+    };
+
+    const stepReplayPayload = (step, resolvedLocator) => ({
+        locator: resolvedLocator != null ? resolvedLocator : (step.xpath || ''),
         iframeChain: Array.isArray(step.iframeChain) ? step.iframeChain : [],
         shadowChain: Array.isArray(step.shadowChain) ? step.shadowChain : [],
         exposureChain: Array.isArray(step.exposureChain) ? step.exposureChain : [],
@@ -2444,9 +2596,14 @@
     });
 
     const verifyStepLocator = async step => {
-        if (!step) return;
+        if (!step || isReplayAllRunning()) return;
         if (!String(step.xpath || '').trim()) {
             setLocatorFeedback('Enter a locator to verify.', 'bad');
+            return;
+        }
+        const resolved = resolveLocatorVariables(step);
+        if (!resolved.ok) {
+            setLocatorFeedback(resolved.error, 'bad');
             return;
         }
         const tab = await getActiveTab();
@@ -2455,7 +2612,7 @@
             return;
         }
         setLocatorFeedback('Verifying locator…', '');
-        const payload = stepReplayPayload(step);
+        const payload = stepReplayPayload(step, resolved.locator);
         const result = await sendBg({ type: 'spy:verifyLocator', tabId: tab.tabId, payload });
         if (result && result.ok && result.valid) {
             step.locatorMatchCount = Number(result.matchCount) || 0;
@@ -2491,9 +2648,14 @@
     };
 
     const highlightStep = async step => {
-        if (!step) return;
+        if (!step || isReplayAllRunning()) return;
         if (!String(step.xpath || '').trim()) {
             setLocatorFeedback('Enter a locator to highlight.', 'bad');
+            return;
+        }
+        const resolved = resolveLocatorVariables(step);
+        if (!resolved.ok) {
+            setLocatorFeedback(resolved.error, 'bad');
             return;
         }
         const tab = await getActiveTab();
@@ -2501,7 +2663,7 @@
             setLocatorFeedback('No active website tab found.', 'bad');
             return;
         }
-        const payload = { ...stepReplayPayload(step), allMatches: false, matchIndex: 0 };
+        const payload = { ...stepReplayPayload(step, resolved.locator), allMatches: false, matchIndex: 0 };
         const result = await sendBg({ type: 'spy:highlight', tabId: tab.tabId, payload });
         if (result && result.ok) {
             setLocatorFeedback(`Highlighted ${Number(result.count) || 1} match${Number(result.count) === 1 ? '' : 'es'} on the page.`, 'ok');
@@ -2510,40 +2672,11 @@
         }
     };
 
-    const replayStep = async step => {
-        if (!step) return;
-        const map = mapper();
-        if (!map || typeof map.buildReplayPayload !== 'function') {
-            showReplayBanner(false, 'Recorder mapper is unavailable.');
-            return;
-        }
-        const built = map.buildReplayPayload(step);
-        if (!built || !built.ok) {
-            showReplayBanner(false, (built && built.error) || 'Replay is not available for this action.');
-            return;
-        }
-        const tab = await getActiveTab();
-        if (!tab || !tab.tabId) {
-            showReplayBanner(false, 'No active website tab found.');
-            return;
-        }
-        // Pick mode intercepts clicks to detect double-clicks; turn it off while replaying so
-        // before/after helpers and the main action reach the page immediately.
-        try {
-            await sendBg({ type: 'recorder:dragMode', enabled: false });
-        } catch (_) {}
-        const wasPaused = rec.paused;
-        let pausedForReplay = false;
-        if (rec.active && !wasPaused && recApi()) {
-            await recApi().pause(rec.tabId || tab.tabId);
-            rec.paused = true;
-            pausedForReplay = true;
-            updateRecordUi();
-        }
+    const executeReplayStep = async (step, payload, tabId) => {
         let ok = false;
         let message = '';
         try {
-            const result = await sendBg({ type: 'spy:tryAction', tabId: tab.tabId, payload: built.payload });
+            const result = await sendBg({ type: 'spy:tryAction', tabId, payload });
             if (result && result.ok) {
                 ok = true;
                 step.recorderStatus = 'ok';
@@ -2573,28 +2706,209 @@
         } catch (error) {
             step.recorderStatus = 'needs';
             message = String(error && error.message || error);
-        } finally {
-            if (pausedForReplay && recApi()) {
-                await recApi().resume(rec.tabId || tab.tabId);
-                rec.paused = false;
-                updateRecordUi();
-            }
-            await syncDragMode();
         }
         applyValidation(step);
         if (step.recorderErrors.length) step.recorderStatus = 'needs';
         refreshStepRow(step);
         updateStats();
         persistDraft();
+        return { ok, message };
+    };
+
+    const replayStep = async step => {
+        if (!step || isReplayAllRunning()) return;
+        hideReplayAllBanner();
+        const map = mapper();
+        if (!map || typeof map.buildReplayPayload !== 'function') {
+            showReplayBanner(false, 'Recorder mapper is unavailable.');
+            return;
+        }
+        const built = map.buildReplayPayload(step);
+        if (!built || !built.ok) {
+            showReplayBanner(false, (built && built.error) || 'Replay is not available for this action.');
+            return;
+        }
+        const tab = await getActiveTab();
+        if (!tab || !tab.tabId) {
+            showReplayBanner(false, 'No active website tab found.');
+            return;
+        }
+        // Pick mode intercepts clicks to detect double-clicks; turn it off while replaying so
+        // before/after helpers and the main action reach the page immediately.
+        try {
+            await sendBg({ type: 'recorder:dragMode', enabled: false });
+        } catch (_) {}
+        const wasPaused = rec.paused;
+        let pausedForReplay = false;
+        if (rec.active && !wasPaused && recApi()) {
+            await recApi().pause(rec.tabId || tab.tabId);
+            rec.paused = true;
+            pausedForReplay = true;
+            updateRecordUi();
+        }
+        let outcome = { ok: false, message: 'Replay failed.' };
+        try {
+            outcome = await executeReplayStep(step, built.payload, tab.tabId);
+        } finally {
+            if (pausedForReplay && recApi() && rec.active) {
+                await recApi().resume(rec.tabId || tab.tabId);
+                rec.paused = false;
+                updateRecordUi();
+            }
+            await syncDragMode();
+        }
         if (rec.selectedId === step.id) {
             renderInspector(step);
             updateStatusBadge(step.recorderStatus);
-            showReplayBanner(ok, message);
+            showReplayBanner(outcome.ok, outcome.message);
+        }
+    };
+
+    const prepareReplayAll = () => {
+        const map = mapper();
+        if (!map || typeof map.buildReplayPayload !== 'function') {
+            return { ok: false, error: 'Recorder mapper is unavailable.' };
+        }
+        const items = [];
+        for (let index = 0; index < rec.steps.length; index += 1) {
+            const step = rec.steps[index];
+            const label = `Step ${index + 1}${step.description ? ` (${step.description})` : ''}`;
+            const validation = validateStep(step);
+            if (!validation.ok) {
+                return {
+                    ok: false,
+                    step,
+                    error: `${label}: ${(validation.errors && validation.errors[0]) || 'Step is incomplete.'}`,
+                };
+            }
+            const built = map.buildReplayPayload(step);
+            if (!built || !built.ok) {
+                return {
+                    ok: false,
+                    step,
+                    error: `${label}: ${(built && built.error) || 'Replay is not available for this action.'}`,
+                };
+            }
+            items.push({ step, payload: built.payload });
+        }
+        return { ok: true, items };
+    };
+
+    const replayAllSteps = async () => {
+        if (isReplayAllRunning()) {
+            rec.replayAll.cancel = true;
+            updateReplayAllUi();
+            return;
+        }
+        if (!canUseRecorder(rec.account)) {
+            showReplayAllBanner('bad', 'Sign in with a Business or QA FastTrack client account to replay steps.');
+            return;
+        }
+        if (!rec.steps.length) {
+            showReplayAllBanner('bad', 'No steps to replay.');
+            return;
+        }
+        const prepared = prepareReplayAll();
+        if (!prepared.ok) {
+            showReplayAllBanner('bad', prepared.error);
+            if (prepared.step) {
+                selectStep(prepared.step.id);
+                showReplayBanner(false, prepared.error);
+            }
+            return;
+        }
+        const batch = {
+            running: true,
+            cancel: false,
+            index: 0,
+            total: prepared.items.length,
+            currentId: null,
+        };
+        rec.replayAll = batch;
+        updateReplayAllUi();
+        hideReplayBanner();
+        try {
+            await sendBg({ type: 'recorder:dragMode', enabled: false });
+        } catch (_) {}
+        let pausedForReplay = false;
+        let tabId = 0;
+        try {
+            const tab = await getActiveTab();
+            if (!tab || !tab.tabId) {
+                showReplayAllBanner('bad', 'No active website tab found.');
+                return;
+            }
+            tabId = tab.tabId;
+            const wasPaused = rec.paused;
+            if (rec.active && !wasPaused && recApi()) {
+                await recApi().pause(rec.tabId || tabId);
+                rec.paused = true;
+                pausedForReplay = true;
+                updateRecordUi();
+            }
+            let completed = 0;
+            let failure = null;
+            for (let i = 0; i < prepared.items.length; i += 1) {
+                if (batch !== rec.replayAll) return;
+                if (batch.cancel) break;
+                const item = prepared.items[i];
+                batch.index = i;
+                batch.currentId = item.step.id;
+                updateReplayAllUi();
+                showReplayAllBanner(
+                    'running',
+                    `Replaying step ${i + 1} of ${prepared.items.length} · ${item.step.description || item.step.keywordName || 'step'}…`,
+                );
+                renderSteps();
+                const activeTab = await getActiveTab();
+                if (!activeTab || !activeTab.tabId) {
+                    failure = { step: item.step, index: i, message: 'No active website tab found.' };
+                    break;
+                }
+                const outcome = await executeReplayStep(item.step, item.payload, activeTab.tabId);
+                if (batch !== rec.replayAll) return;
+                if (!outcome.ok) {
+                    failure = { step: item.step, index: i, message: outcome.message || 'Replay failed.' };
+                    break;
+                }
+                completed += 1;
+                if (batch.cancel) break;
+                if (i < prepared.items.length - 1) await sleep(250);
+            }
+            if (batch !== rec.replayAll) return;
+            const total = prepared.items.length;
+            if (failure) {
+                const label = `step ${failure.index + 1}${failure.step.description ? ` (${failure.step.description})` : ''}`;
+                const text = `Replay all stopped at ${label}: ${failure.message}`;
+                showReplayAllBanner('bad', text);
+                selectStep(failure.step.id);
+                showReplayBanner(false, text);
+            } else if (batch.cancel && completed < total) {
+                showReplayAllBanner('warn', `Replay stopped after ${completed} of ${total} step${total === 1 ? '' : 's'}.`);
+            } else {
+                showReplayAllBanner('ok', `Replayed all ${total} step${total === 1 ? '' : 's'} successfully.`);
+            }
+        } finally {
+            if (pausedForReplay && recApi() && rec.active) {
+                await recApi().resume(rec.tabId || tabId);
+                rec.paused = false;
+                updateRecordUi();
+            }
+            await syncDragMode();
+            if (batch === rec.replayAll) {
+                batch.running = false;
+                batch.cancel = false;
+                batch.currentId = null;
+                updateReplayAllUi();
+                renderSteps();
+                updateStats();
+            }
         }
     };
 
     const addManualStep = async () => {
-        if (!isQaAccount(rec.account)) return;
+        if (isReplayAllRunning()) return;
+        if (!canUseRecorder(rec.account)) return;
         await ensureMetadata().catch(() => {});
         const keyword = findKeywordByNames(['click']) || rec.keywords[0] || null;
         const id = `manual-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -2699,8 +3013,9 @@
     };
 
     const startRecording = async () => {
-        if (!isQaAccount(rec.account)) {
-            setSaveState('Sign in with QA FastTrack to record.', 'error');
+        if (isReplayAllRunning()) return;
+        if (!canUseRecorder(rec.account)) {
+            setSaveState('Sign in with a Business or QA FastTrack client account to record.', 'error');
             return;
         }
         ui.recordToggleBtn.disabled = true;
@@ -2749,7 +3064,7 @@
     };
 
     const togglePause = async () => {
-        if (!rec.active || !recApi()) return;
+        if (isReplayAllRunning() || !rec.active || !recApi()) return;
         const result = rec.paused
             ? await recApi().resume(rec.tabId)
             : await recApi().pause(rec.tabId);
@@ -2761,10 +3076,12 @@
     };
 
     const clearSteps = async () => {
+        if (isReplayAllRunning()) return;
         if (rec.tabId && recApi()) await recApi().clear(rec.tabId);
         rec.steps = [];
         rec.ingestedIds = new Set();
-        closeDrawer();
+        hideReplayAllBanner();
+        closeDrawer({ clearSelection: true });
         renderSteps();
         updateTargetUi();
         updateStats();
@@ -2772,8 +3089,9 @@
         setSaveState('Cleared steps', 'unsaved');
     };
 
-    const buildSavePreview = mode => {
+    const buildSavePreview = () => {
         const map = mapper();
+        const localMode = !isQaAccount(rec.account);
         const target = evaluateTarget();
         const errors = target.errors.slice();
         const stepErrors = [];
@@ -2794,29 +3112,25 @@
             issues: item.issues,
         }));
         const component = {
-            name: derivedComponentName(),
-            project_id: Number(rec.projectId) || null,
-            page: ui.pageInput.value.trim(),
-            feature: ui.featureInput.value.trim(),
+            name: localMode ? ((ui.testName.value.trim() || derivedComponentName() || 'Recorded component')) : derivedComponentName(),
+            project_id: localMode ? null : (Number(rec.projectId) || null),
+            page: localMode ? '' : ui.pageInput.value.trim(),
+            feature: localMode ? '' : ui.featureInput.value.trim(),
             type_id: 2,
             steps: map && typeof map.toComponentSteps === 'function' ? map.toComponentSteps(rec.steps) : [],
         };
-        const testTitle = ui.testName.value.trim() || `${component.name || 'Recorded'} standalone test`;
         return {
             ok: errors.length === 0 && target.canSave && !target.hardBlock,
             errors,
             warnings: target.warnings.concat(locatorWarnings.map(item => ({ level: 'soft', text: `Step ${item.step}: ${item.issues.join(', ')}` }))),
             locatorWarnings,
-            mode: mode === 'component-test' ? 'component-test' : 'component',
+            mode: 'component',
             component,
             datasetSteps: rec.steps.map((step, index) => ({
                 display_id: index + 1,
                 value: step.value == null ? '' : String(step.value),
             })),
-            standaloneTest: mode === 'component-test' ? {
-                title: testTitle,
-                test_suite_type: 2,
-            } : null,
+            standaloneTest: null,
             project: rec.projects.find(project => Number(project.id) === Number(rec.projectId)) || null,
             recordedSteps: rec.steps,
         };
@@ -2824,13 +3138,17 @@
 
     const performSave = async mode => {
         if (rec.saving) return { ok: false, error: 'A save is already in progress.' };
+        if (!isQaAccount(rec.account)) {
+            showSaveResult('Saving to QA FastTrack requires a QA FastTrack client account. Use Copy JSON or Download JSON for local export.', 'warn');
+            return { ok: false, error: 'QA FastTrack client account required.' };
+        }
         const saveLib = saveModule();
         if (!saveLib || typeof saveLib.saveToQaFastTrack !== 'function') {
             showSaveResult('Save module is unavailable.', 'error');
             setSaveState('Save module unavailable.', 'error');
             return { ok: false, error: 'Save module is unavailable.' };
         }
-        const preview = buildSavePreview(mode);
+        const preview = buildSavePreview();
         window.__qaRecorderLastSavePayload = preview;
         if (!preview.ok) {
             setSaveState('Fix validation issues before saving.', 'error');
@@ -2871,7 +3189,7 @@
         rec.lastSaveResult = null;
         renderTargetState(evaluateTarget());
         setSaveState('Saving to QA FastTrack…', 'unsaved');
-        showSaveResult(mode === 'component-test' ? 'Saving component and standalone test…' : 'Saving component…', 'progress');
+        showSaveResult('Saving component…', 'progress');
 
         let result;
         try {
@@ -2897,19 +3215,14 @@
 
         if (result && result.ok) {
             const componentId = result.componentId || rec.componentId;
-            let message = `Saved component #${componentId}`;
-            if (result.mode === 'component-test' && result.testDesignId) {
-                const stateName = result.testState && result.testState.name ? `${result.testState.name} · ` : '';
-                message += ` + standalone test #${result.testDesignId} (${stateName}Automated)`;
-            }
-            message += ` · ${rec.steps.length} step${rec.steps.length === 1 ? '' : 's'}.`;
+            const message = `Saved component #${componentId} · ${rec.steps.length} step${rec.steps.length === 1 ? '' : 's'}.`;
             showSaveResult(message, 'ok');
-            setSaveState(result.mode === 'component-test' ? 'Component + standalone test saved' : 'Component saved');
+            setSaveState('Component saved');
         } else {
             const message = (result && result.error) || 'Save failed.';
             const componentSaved = !!(result && result.componentSaved);
             showSaveResult(message, componentSaved ? 'warn' : 'error');
-            setSaveState(componentSaved ? 'Component saved; test not completed' : 'Save failed', 'error');
+            setSaveState(componentSaved ? 'Component saved; review warning' : 'Save failed', componentSaved ? 'unsaved' : 'error');
         }
 
         if (result && result.componentSaved) {
@@ -2923,9 +3236,7 @@
                 if (step) {
                     renderInspector(step);
                     if (result.ok) {
-                        showReplayBanner(true, result.mode === 'component-test'
-                            ? `Saved step ${rec.steps.indexOf(step) + 1} with component #${result.componentId} and test #${result.testDesignId}.`
-                            : `Saved step ${rec.steps.indexOf(step) + 1} with component #${result.componentId}.`);
+                        showReplayBanner(true, `Saved step ${rec.steps.indexOf(step) + 1} with component #${result.componentId}.`);
                     }
                 }
             }
@@ -2935,10 +3246,10 @@
         return result;
     };
 
-    const handleSaveRequest = mode => performSave(mode);
+    const handleSaveRequest = () => performSave('component');
 
     const downloadJson = () => {
-        const preview = buildSavePreview('component-test');
+        const preview = buildSavePreview();
         const blob = new Blob([JSON.stringify(preview, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
@@ -2955,7 +3266,7 @@
     };
 
     const copyJson = async () => {
-        const preview = buildSavePreview('component-test');
+        const preview = buildSavePreview();
         await copyText(JSON.stringify(preview, null, 2));
         setSaveState('JSON copied to clipboard.');
     };
@@ -2982,6 +3293,11 @@
                 if (event.target === ui.reviewOverlay) closeLocatorReview();
             });
         }
+        if (ui.moveUpBtn) ui.moveUpBtn.addEventListener('click', () => moveSelectedStep(-1));
+        if (ui.moveDownBtn) ui.moveDownBtn.addEventListener('click', () => moveSelectedStep(1));
+        if (ui.inspMoveUpBtn) ui.inspMoveUpBtn.addEventListener('click', () => moveSelectedStep(-1));
+        if (ui.inspMoveDownBtn) ui.inspMoveDownBtn.addEventListener('click', () => moveSelectedStep(1));
+        if (ui.replayAllBtn) ui.replayAllBtn.addEventListener('click', replayAllSteps);
         if (ui.scanPageBtn) ui.scanPageBtn.addEventListener('click', runPageScan);
         if (ui.scanCloseBtn) ui.scanCloseBtn.addEventListener('click', closeScanModal);
         if (ui.scanCancelBtn) ui.scanCancelBtn.addEventListener('click', closeScanModal);
@@ -3010,18 +3326,13 @@
         }
         if (ui.inspector) {
             Array.from(ui.inspector.querySelectorAll('details.rec-acc')).forEach(details => {
-                details.addEventListener('toggle', () => {
+                const summary = details.querySelector('summary');
+                if (!summary) return;
+                summary.addEventListener('click', event => {
+                    event.preventDefault();
                     const name = details.dataset.acc || '';
-                    if (details.open) {
-                        if (rec.expandedSection !== name) {
-                            rec.expandedSection = name;
-                            Array.from(ui.inspector.querySelectorAll('details.rec-acc')).forEach(other => {
-                                if (other !== details && other.open) other.open = false;
-                            });
-                        }
-                    } else if (rec.expandedSection === name) {
-                        rec.expandedSection = null;
-                    }
+                    rec.expandedSection = rec.expandedSection === name ? null : name;
+                    applyInspectorAccordion();
                 });
             });
         }
@@ -3115,7 +3426,6 @@
         ui.copyJsonBtn.addEventListener('click', copyJson);
         ui.downloadBtn.addEventListener('click', downloadJson);
         ui.saveComponentBtn.addEventListener('click', () => handleSaveRequest('component'));
-        ui.saveAndTestBtn.addEventListener('click', () => handleSaveRequest('component-test'));
 
         ui.closeDrawerBtn.addEventListener('click', closeDrawer);
         ui.saveStepBtn.addEventListener('click', () => {
@@ -3190,6 +3500,13 @@
             if (!step) return;
             step.value = ui.stepValueInput.value;
             step.hasValue = step.value !== '';
+            if (String(step.xpath || '').includes('{{var}}')) {
+                step.locatorVerified = false;
+                step.locatorUnique = false;
+                step.locatorMatchCount = 0;
+                step.locatorReason = 'value changed — replay or verify locator';
+                updatePrimaryLocatorUi(step);
+            }
             touchStep(step, { needsReplay: true });
             renderStepErrors(step);
             updateStatusBadge(step.recorderStatus);
@@ -3210,6 +3527,7 @@
             step.locatorFallback = false;
             step.locatorEdited = true;
             step.locatorVerified = false;
+            if (ui.stepValueInput) ui.stepValueInput.placeholder = keywordPlaceholder(step);
             touchStep(step, { needsReplay: true });
             updatePrimaryLocatorUi(step);
             renderStepErrors(step);
@@ -3279,14 +3597,15 @@
         syncAccount,
         activate,
         deactivate,
-        getSavePreview: mode => buildSavePreview(mode || 'component-test'),
-        requestSave: mode => handleSaveRequest(mode || 'component-test'),
+        getSavePreview: () => buildSavePreview(),
+        requestSave: () => handleSaveRequest(),
         getState: () => ({
             active: rec.active,
             paused: rec.paused,
             projectId: rec.projectId,
             steps: rec.steps.length,
             selectedId: rec.selectedId,
+            replayingAll: isReplayAllRunning(),
         }),
     };
 

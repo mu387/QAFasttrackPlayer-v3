@@ -258,6 +258,7 @@
             locator,
             locatorKind: meta.locatorKind || '',
             locatorScore: Number(meta.locatorScore) || 0,
+            locatorStability: meta.locatorStability || '',
             locatorUnique: meta.locatorUnique === true,
             locatorMatchCount: Number(meta.locatorMatchCount) || 0,
             locatorType: meta.locatorType || '',

@@ -260,7 +260,8 @@
         const makeUuid = typeof input.uuid === 'function' ? input.uuid : createUuid;
         const result = {
             ok: false,
-            mode: preview && preview.mode === 'component-test' ? 'component-test' : 'component',
+            // Standalone test creation is disabled for now; the extension only saves components.
+            mode: 'component',
             componentId: toPositiveInt(input.componentId) || null,
             componentSaved: false,
             testCreated: false,
@@ -310,144 +311,14 @@
             result.componentId = parsed.id;
             result.component = parsed.component;
             result.componentSaved = true;
-
-            let savedSteps = parsed.steps;
-            let componentsMatched = applySavedSteps(steps, savedSteps);
-            if (!componentsMatched && typeof api.getComponent === 'function') {
-                try {
-                    const detail = await api.getComponent(parsed.id);
-                    const fetched = extractComponentData(detail);
-                    if (fetched && fetched.steps && fetched.steps.length) {
-                        savedSteps = fetched.steps;
-                        result.component = fetched.component || result.component;
-                        componentsMatched = applySavedSteps(steps, savedSteps);
-                    }
-                } catch (_) {}
-            }
-            result.savedSteps = savedSteps;
-            if (!componentsMatched) {
-                result.error = 'Component saved, but saved step IDs were not returned; cannot create a standalone test.';
-                result.partial = true;
-                return result;
-            }
-            if (result.mode !== 'component-test') {
-                result.ok = true;
-                result.partial = false;
-                report('Component saved.');
-                return result;
-            }
-
-            report('Loading test states…');
-            let statesResult;
-            try {
-                statesResult = await api.testSuiteStates();
-            } catch (error) {
-                statesResult = { ok: false, error: String(error && error.message || error) };
-            }
-            if (!statesResult || !statesResult.ok) {
-                result.error = `Component saved, but test states could not be loaded: ${describeFailure(statesResult, 'Test states failed.')}`;
-                result.partial = true;
-                return result;
-            }
-            const state = chooseTestState(statesResult.states || statesResult.data || []);
-            if (!state) {
-                result.error = 'Component saved, but no QA FastTrack test state is available.';
-                result.partial = true;
-                return result;
-            }
-            result.testState = { id: state.id, name: state.name };
-
-            const datasetPayload = buildDatasetPayload(steps, mapper);
-            if (!datasetPayload[0] || datasetPayload[0].steps.length !== steps.length) {
-                result.error = 'Component saved, but not all saved step IDs are available for dataset values.';
-                result.partial = true;
-                return result;
-            }
-
-            const sessionId = String(makeUuid() || '');
-            const title = (preview.standaloneTest && preview.standaloneTest.title)
-                || `${componentPayload.name || 'Recorded'} standalone test`;
-            const suitePayload = buildTestSuitePayload({
-                title,
-                stateId: state.id,
-                projectId: input.projectId != null ? input.projectId : componentPayload.project_id,
-                componentId: result.componentId,
-                sessionId,
-            });
-
-            report('Creating standalone test…');
-            let createResult;
-            try {
-                createResult = await api.createTestSuite(suitePayload);
-            } catch (error) {
-                createResult = { ok: false, error: String(error && error.message || error) };
-            }
-            if (!createResult || !createResult.ok) {
-                result.error = `Component saved, but standalone test creation failed: ${describeFailure(createResult, 'Test creation failed.')}`;
-                result.partial = true;
-                return result;
-            }
-
-            const testInfo = extractTestSuiteData(createResult, result.componentId);
-            if (!testInfo.testDesignId) {
-                result.error = 'Component saved, but standalone test creation did not return a test id.';
-                result.partial = true;
-                return result;
-            }
-            result.testDesignId = testInfo.testDesignId;
-            let testComponentId = testInfo.testComponentId;
-            if (!testComponentId && typeof api.getTestSuite === 'function') {
-                try {
-                    const detail = await api.getTestSuite(testInfo.testDesignId);
-                    const fetched = extractTestSuiteData(detail, result.componentId);
-                    if (fetched.testComponentId) testComponentId = fetched.testComponentId;
-                } catch (_) {}
-            }
-            if (!testComponentId) {
-                const cleanup = await cleanupCreatedTest(api, result.testDesignId, sessionId);
-                result.cleanup = cleanup;
-                result.error = `Component saved, but standalone test component id was not returned${cleanup.cleaned
-                    ? '; the empty test was removed.'
-                    : `; test #${result.testDesignId} remains without dataset values.`}`;
-                result.partial = !cleanup.cleaned;
-                return result;
-            }
-            result.testComponentId = testComponentId;
-
-            report('Saving dataset values…');
-            let datasetResult;
-            try {
-                datasetResult = await api.saveComponentDatasets(
-                    result.testDesignId,
-                    testComponentId,
-                    datasetPayload,
-                    { testEditSessions: { [String(result.testDesignId)]: sessionId } }
-                );
-            } catch (error) {
-                datasetResult = { ok: false, error: String(error && error.message || error) };
-            }
-            if (datasetResult && datasetResult.ok) {
-                result.datasets = datasetResult.datasets || datasetPayload;
-                result.testCreated = true;
-                result.ok = true;
-                result.partial = false;
-                report('Saved to QA FastTrack.');
-                if (typeof api.releaseTestEditSession === 'function') {
-                    try { await api.releaseTestEditSession(result.testDesignId, sessionId); } catch (_) {}
-                }
-                return result;
-            }
-
-            const cleanup = await cleanupCreatedTest(api, result.testDesignId, sessionId);
-            result.cleanup = cleanup;
-            result.testRemoved = cleanup.cleaned;
-            const reason = describeFailure(datasetResult, 'Dataset save failed.').replace(/[.\s]+$/, '');
-            result.error = `Component saved, but dataset values failed to save: ${reason}.`
-                + (cleanup.cleaned
-                    ? ` The empty test #${result.testDesignId} was cleaned up.`
-                    : ` Test #${result.testDesignId} remains without dataset values.`);
-            result.partial = !cleanup.cleaned;
+            result.ok = true;
+            result.partial = false;
+            report('Component saved.');
             return result;
+
+            // Standalone test creation is intentionally disabled for now.
+            // The extension only saves the component; users create tests from that
+            // component inside QA FastTrack.
         } catch (error) {
             result.error = String(error && error.message || error);
             result.partial = !!result.componentSaved;

@@ -3,7 +3,9 @@
  * candidate against the element's live context (document, iframe or shadow root).
  */
 (function () {
-    if (window.__qaSpyLiteAllLocatorsLoaded) return;
+    var ALL_LOCATORS_VERSION = '1.1.0';
+    if (window.__qaSpyLiteAllLocatorsVersion === ALL_LOCATORS_VERSION) return;
+    window.__qaSpyLiteAllLocatorsVersion = ALL_LOCATORS_VERSION;
     window.__qaSpyLiteAllLocatorsLoaded = true;
 
     var quoteXpath = function (value) {
@@ -1126,6 +1128,9 @@
             }
         }
         var payloadItem = items.find(matchesPayload) || null;
+        var isRunnerCompatibleItem = function (item) {
+            return !!(item && item.selector && item.type !== 'semantic' && !/^getBy/i.test(String(item.selector)));
+        };
         var compareRanked = function (a, b) {
             var scoreDiff = (b.score || 0) - (a.score || 0);
             if (scoreDiff) return scoreDiff;
@@ -1135,21 +1140,16 @@
             return 0;
         };
         var rankedForRecommendation = items.slice().sort(compareRanked);
+        var runnerRanked = rankedForRecommendation.filter(isRunnerCompatibleItem);
         var topItem = rankedForRecommendation[0] || null;
-        var recommended = null;
-        if (topItem && topItem.unique && (topItem.score || 0) >= 75) {
-            recommended = topItem;
-        } else if (payloadItem && payloadItem.unique && !isAbsoluteLocatorValue(payloadItem.selector, payloadItem.reason) && (payloadItem.score || 0) >= 55) {
-            recommended = payloadItem;
-        } else {
-            recommended = rankedForRecommendation.find(function (item) {
-                return item.unique && !isAbsoluteLocatorValue(item.selector, item.reason);
-            }) || rankedForRecommendation.find(function (item) { return item.unique; })
-                || payloadItem
-                || topItem
-                || items[0]
-                || null;
-        }
+        var recommended = runnerRanked.find(function (item) {
+            return item.unique && !isAbsoluteLocatorValue(item.selector, item.reason);
+        }) || runnerRanked.find(function (item) { return item.unique; })
+            || runnerRanked[0]
+            || payloadItem
+            || topItem
+            || items[0]
+            || null;
         if (recommended) recommended.recommended = true;
 
         var groupMeta = [
@@ -1172,13 +1172,13 @@
         var bundleSeen = new Set();
         var alternatives = [];
         ranked.forEach(function (item) {
-            if (!item || !item.selector) return;
+            if (!isRunnerCompatibleItem(item)) return;
             if (recommended && item.selector === recommended.selector) return;
             if (bundleSeen.has(item.selector)) return;
-            if (alternatives.length >= 5) return;
             bundleSeen.add(item.selector);
             alternatives.push({
                 selector: item.selector,
+                highlightLocator: item.highlightLocator || item.selector,
                 type: item.type,
                 group: item.group,
                 score: item.score,

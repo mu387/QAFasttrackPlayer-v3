@@ -29,6 +29,8 @@ const injectXPathRecorderHooksScript = function (currentDepth, currentIframeChai
                     }
                 } catch (_) {}
                 const state = window[KEY] || {};
+                const domCtx = window.qaDomContext || window.__qaDomContext;
+                if (!domCtx) throw new Error('QA shared DOM context module is not loaded.');
                 const overlayId = 'qa-selectorhub-overlay';
                 const tipId = 'qa-selectorhub-tip';
 
@@ -485,70 +487,7 @@ const injectXPathRecorderHooksScript = function (currentDepth, currentIframeChai
                     return parts.join(' > ');
                 };
 
-                // Shadow selectors must resolve to exactly one element: repeated components
-                // with no stable attributes fall back to :nth-of-type within the current root.
-                const buildUniqueCss = element => {
-                    if (!element || element.nodeType !== Node.ELEMENT_NODE) return '';
-                    const rootNode = element.getRootNode?.();
-                    const scope = rootNode && rootNode.querySelectorAll ? rootNode : document;
-                    const isUnique = selector => {
-                        try {
-                            const matches = Array.from(scope.querySelectorAll(selector));
-                            return matches.length === 1 && matches[0] === element;
-                        } catch (_) {
-                            return false;
-                        }
-                    };
-                    const escapeAttr = value => String(value ?? '').replace(/["\\]/g, '\\$&');
-                    const isVolatileId = id => {
-                        const text = String(id || '').trim();
-                        if (!text) return true;
-                        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text)) return true;
-                        if (/^[0-9a-f]{10,}$/i.test(text)) return true;
-                        return /^\d{6,}$/.test(text);
-                    };
-                    const tag = String(element.tagName || '').toLowerCase();
-                    if (!tag) return '';
-                    for (const attr of ['data-test-id', 'data-testid', 'slot', 'aria-label', 'name', 'placeholder', 'title', 'role']) {
-                        const value = String(element.getAttribute?.(attr) || '').trim();
-                        if (!value) continue;
-                        const candidate = `${tag}[${attr}="${escapeAttr(value)}"]`;
-                        if (isUnique(candidate)) return candidate;
-                    }
-                    const id = String(element.id || '').trim();
-                    if (id && !isVolatileId(id)) {
-                        const candidate = `#${cssEscape(id)}`;
-                        if (isUnique(candidate)) return candidate;
-                    }
-                    const nthOfType = node => {
-                        let index = 1;
-                        let sibling = node.previousElementSibling;
-                        while (sibling) {
-                            if (sibling.tagName === node.tagName) index += 1;
-                            sibling = sibling.previousElementSibling;
-                        }
-                        return index;
-                    };
-                    const segmentFor = node => {
-                        let segment = String(node.tagName || '').toLowerCase();
-                        const classes = Array.from(node.classList || []).filter(Boolean).slice(0, 2);
-                        if (classes.length) segment += `.${classes.map(cssEscape).join('.')}`;
-                        if (node.parentElement) {
-                            const sameTagSiblings = Array.from(node.parentElement.children).filter(sibling => sibling.tagName === node.tagName).length;
-                            if (sameTagSiblings > 1) segment += `:nth-of-type(${nthOfType(node)})`;
-                        }
-                        return segment;
-                    };
-                    const parts = [];
-                    let node = element;
-                    while (node && node.nodeType === Node.ELEMENT_NODE && parts.length < 12) {
-                        parts.unshift(segmentFor(node));
-                        const candidate = parts.join(' > ');
-                        if (isUnique(candidate)) return candidate;
-                        node = node.parentElement;
-                    }
-                    return parts.join(' > ');
-                };
+                const buildUniqueCss = element => domCtx.cssSelectorFor(element);
 
                 // Attribute-based shadow selector only (no structural fallback).
                 const buildSemanticCss = element => {
@@ -659,111 +598,12 @@ const injectXPathRecorderHooksScript = function (currentDepth, currentIframeChai
                     return chain;
                 };
 
-                const getShadowHosts = element => {
-                    const hosts = [];
-                    let current = element;
-                    while (current) {
-                        let rootNode = null;
-                        try {
-                            rootNode = current.getRootNode?.();
-                        } catch (_) {
-                            rootNode = null;
-                        }
-                        const host = rootNode?.host;
-                        if (!host || host === current) {
-                            break;
-                        }
-                        hosts.unshift(host);
-                        current = host;
-                    }
-                    return hosts;
-                };
-
-                const buildShadowChain = element =>
-                    getShadowHosts(element)
-                        .map(host => ({
-                            kind: 'css',
-                            selector: buildUniqueCss(host),
-                        }))
-                        .filter(item => item?.selector);
-
-                // switchToDom only treats '>>' as a chain when it has two or more hosts, so a
-                // single shadow host has to use the explicit `shadow(host=css=...)` token.
-                const buildShadowTraversal = shadowChain => {
-                    if (shadowChain.length === 0) return '';
-                    if (shadowChain.length === 1) {
-                        const selector = String(shadowChain[0]?.selector || '').trim();
-                        return selector ? `shadow(host=css=${selector})` : '';
-                    }
-                    return shadowChain.map(item => item.selector).join(' >> ');
-                };
-
-                // Frames without id/name are captured as CSS, and switchToIframe defaults
-                // unprefixed selectors to XPath, so the prefix has to travel with the value.
-                const formatFrameSegment = item => {
-                    const selector = String(item?.selector || '').trim();
-                    if (!selector) return '';
-                    const isCss = String(item?.kind || '').toLowerCase() === 'css';
-                    return isCss && !/^css=/.test(selector) ? `css=${selector}` : selector;
-                };
-
-                const formatShadowHostToken = selector => {
-                    const text = String(selector || '').trim();
-                    if (!text) return '';
-                    return `shadow(host=${/^css=/.test(text) ? text : `css=${text}`})`;
-                };
-
-                // A frame that lives inside a shadow root cannot be expressed with switchToIframe
-                // selectors, so the whole path becomes one switchToDom chain.
-                const buildShadowHostedTraversal = (iframeChain, shadowChain) => {
-                    const steps = [];
-                    iframeChain.forEach(item => {
-                        (Array.isArray(item?.shadowHosts) ? item.shadowHosts : []).forEach(host => {
-                            const token = formatShadowHostToken(host);
-                            if (token) steps.push(token);
-                        });
-                        const selector = String(item?.cssSelector || item?.selector || '').trim();
-                        if (!selector) return;
-                        const frameSelector = /^(css|id|name|xpath|tagName|linkText|partialLinkText)=/.test(selector)
-                            ? selector
-                            : `css=${selector}`;
-                        steps.push(`iframe(selector=${frameSelector})`);
-                    });
-                    shadowChain.forEach(item => {
-                        const token = formatShadowHostToken(item?.selector);
-                        if (token) steps.push(token);
-                    });
-                    return steps.join(' -> ');
-                };
-
-                const buildTraversalValue = (iframeChain, shadowChain) => {
-                    if (iframeChain.some(item => Array.isArray(item?.shadowHosts) && item.shadowHosts.length > 0)) {
-                        return buildShadowHostedTraversal(iframeChain, shadowChain);
-                    }
-                    if (shadowChain.length === 0) {
-                        if (iframeChain.length === 1) {
-                            return formatFrameSegment(iframeChain[0]);
-                        }
-                        if (iframeChain.length > 1) {
-                            return iframeChain
-                                .map(formatFrameSegment)
-                                .filter(Boolean)
-                                .join(' >> ');
-                        }
-                        return '';
-                    }
-                    const shadowPath = buildShadowTraversal(shadowChain);
-                    if (iframeChain.length === 0) {
-                        return shadowPath;
-                    }
-                    const iframePath = iframeChain
-                        .map(formatFrameSegment)
-                        .filter(Boolean)
-                        .join(' >> ');
-                    const iframeStep = `switchToIframe=${iframePath}`;
-                    const shadowStep = `switchToDom=${shadowPath}`;
-                    return `Step 1=${iframeStep} || Step 2=${shadowStep}`;
-                };
+                const buildShadowChain = element => domCtx.shadowChainFor(element);
+                const buildShadowTraversal = shadowChain => domCtx.buildShadowTraversal(shadowChain);
+                const formatFrameSegment = item => domCtx.formatFrameSegment(item);
+                const formatShadowHostToken = selector => domCtx.formatShadowHostToken(selector);
+                const buildShadowHostedTraversal = (iframeChain, shadowChain) => domCtx.buildShadowHostedTraversal(iframeChain, shadowChain);
+                const buildTraversalValue = (iframeChain, shadowChain) => domCtx.buildTraversalValue(iframeChain, shadowChain);
 
                 const buildAbsoluteXpath = element => {
                     const parts = [];
@@ -1224,6 +1064,21 @@ const injectXPathRecorderHooksScript = function (currentDepth, currentIframeChai
                 };
 
                 const buildLocators = element => {
+                    if (typeof window.__qaSpyLiteAllLocators === 'function') {
+                        try {
+                            const result = window.__qaSpyLiteAllLocators(element, null);
+                            const primary = result && result.bundle && result.bundle.primary;
+                            if (primary && primary.selector) {
+                                const paths = [String(primary.selector)];
+                                const alternatives = Array.isArray(result.bundle.alternatives) ? result.bundle.alternatives : [];
+                                alternatives.forEach(item => {
+                                    const selector = String(item && item.selector || '').trim();
+                                    if (selector && !paths.includes(selector)) paths.push(selector);
+                                });
+                                return paths;
+                            }
+                        } catch (_) {}
+                    }
                     const rootNode = element?.getRootNode?.();
                     if (rootNode && rootNode.toString?.() === '[object ShadowRoot]') {
                         const semanticCss = buildSemanticCss(element);
@@ -1533,9 +1388,10 @@ const injectXPathRecorderHooksScript = function (currentDepth, currentIframeChai
                     if (!value && isFrameTag) {
                         value = formatFrameSegment(buildSelectorDescriptor(element));
                     }
-                    const locatorKind = shadowChain.length > 0
-                        ? (/^css=/.test(paths[0] || '') ? 'css' : 'xpath')
-                        : 'xpath';
+                    const firstLocator = paths[0] || '';
+                    const locatorKind = /^(\/|\(.*\)|\.\.?\/)/.test(firstLocator) || /^xpath=/i.test(firstLocator)
+                        ? 'xpath'
+                        : 'css';
                     const payload = {
                         locator: paths[0] || '',
                         paths,

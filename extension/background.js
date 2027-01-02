@@ -6,7 +6,7 @@
 // QA FastTrack API base. Defaults to the deployed API; use 'http://127.0.0.1:8001/api'
 // for local backend testing. When empty, the extension runs in local dev mode:
 // the code is generated locally and shown in the panel.
-const API_BASE = 'https://beta-api.qafasttrack.com/api';
+const API_BASE = 'https://api.qafasttrack.com/api';
 const SIGNUP_SOURCE = 'chrome_advanced_spy_lite';
 const DEV_CODE_TTL_MS = 10 * 60 * 1000;
 const CLOSED_SHADOW_CONSENT_KEY = 'closedShadowConsent';
@@ -71,7 +71,7 @@ async function executeInAllFrames(tabId, details) {
 }
 
 async function ensureAgentInjected(tabId) {
-    await executeInAllFrames(tabId, { files: ['content/spyLiteAllLocators.js', 'content/spyLiteCore.js', 'content/spyLiteAgent.js'] });
+    await executeInAllFrames(tabId, { files: ['content/qaDomContext.js', 'content/spyLiteAllLocators.js', 'content/spyLiteCore.js', 'content/spyLiteAgent.js'] });
 }
 
 async function startSpy(tabId) {
@@ -135,7 +135,21 @@ async function pollSpy(tabId, runId) {
                             const target = window.__qaSpyLiteCapturedElement || (spy && spy.lastTarget);
                             if (target && typeof window.__qaSpyLiteAllLocators === 'function') {
                                 const allLocators = window.__qaSpyLiteAllLocators(target, pending);
-                                if (allLocators) pending = { ...pending, allLocators };
+                                if (allLocators) {
+                                    const primary = allLocators.bundle && allLocators.bundle.primary;
+                                    if (primary && primary.selector) {
+                                        pending = {
+                                            ...pending,
+                                            locator: primary.selector,
+                                            locatorKind: /^(\/|\(.*\)|\.\.?\/)/.test(primary.selector) || /^xpath=/i.test(primary.selector)
+                                                ? 'xpath'
+                                                : 'css',
+                                            allLocators,
+                                        };
+                                    } else {
+                                        pending = { ...pending, allLocators };
+                                    }
+                                }
                             }
                         } catch (_) {}
                         try { window.__qaSpyLiteCapturedElement = null; } catch (_) {}
@@ -271,7 +285,7 @@ async function ensureRecorderInjected(tabId) {
         });
     } catch (_) {}
     await executeInAllFrames(tabId, {
-        files: ['content/spyLiteAllLocators.js', 'content/recorderEngine.js'],
+        files: ['content/qaDomContext.js', 'content/spyLiteAllLocators.js', 'content/recorderEngine.js'],
     });
 }
 
@@ -484,7 +498,7 @@ async function ensureDragHandleInjected(tabId) {
         });
     } catch (_) {}
     try {
-        await executeInAllFrames(tabId, { files: ['content/spyLiteAllLocators.js', 'content/spyDragHandle.js'] });
+        await executeInAllFrames(tabId, { files: ['content/qaDomContext.js', 'content/spyLiteAllLocators.js', 'content/spyDragHandle.js'] });
     } catch (_) {}
     try {
         await executeInAllFrames(tabId, {
@@ -556,7 +570,7 @@ async function scanPageInteractables(tabId, options) {
 
 async function ensureLocatorHelper(tabId) {
     try {
-        await executeInAllFrames(tabId, { files: ['content/spyLiteAllLocators.js'] });
+        await executeInAllFrames(tabId, { files: ['content/qaDomContext.js', 'content/spyLiteAllLocators.js'] });
     } catch (_) {}
 }
 
@@ -722,7 +736,7 @@ async function highlightElement(tabId, payload) {
 async function ensureReplayEngine(tabId) {
     await ensureLocatorHelper(tabId);
     try {
-        await executeInAllFrames(tabId, { files: ['content/replayEngine.js'] });
+        await executeInAllFrames(tabId, { files: ['content/qaDomContext.js', 'content/replayEngine.js'] });
     } catch (_) {}
     const syncFrameInfo = async () => {
         try {
@@ -959,7 +973,7 @@ async function startVideoOverlay(tabId, options) {
     if (!tabId) return { ok: false, error: 'No active tab for pointer effects.' };
     const opts = Object.assign({ pointer: 'ring', ripple: true }, options || {});
     try {
-        await executeInAllFrames(tabId, { files: ['content/spyLiteRecorderOverlay.js'] });
+        await executeInAllFrames(tabId, { files: ['content/qaDomContext.js', 'content/spyLiteRecorderOverlay.js'] });
     } catch (_) {}
     try {
         await executeInAllFrames(tabId, {

@@ -359,6 +359,9 @@
         return license.active === false && planKey.startsWith('business');
     };
 
+    const canUseRecorder = () => isQaFastTrackAccount()
+        || !!(state.account && state.account.plan === 'business' && state.account.verified && !isBusinessLicenseExpired());
+
     const updateClosedUi = () => {
         if (!hasDebuggerCapability()) {
             if (ui.closedCard) ui.closedCard.hidden = true;
@@ -484,7 +487,7 @@
     };
 
     const setWorkspaceMode = mode => {
-        const canRecorder = mode === 'recorder' && isQaFastTrackAccount();
+        const canRecorder = mode === 'recorder' && canUseRecorder();
         state.workspace = canRecorder ? 'recorder' : 'spy';
         const recorderMode = state.workspace === 'recorder';
         document.body.classList.toggle('recorder-mode', recorderMode);
@@ -597,9 +600,10 @@
         if (business) {
             clearLocked();
         }
-        if (ui.workspaceSwitch) ui.workspaceSwitch.hidden = !qaFastTrack;
-        if (!qaFastTrack && state.workspace === 'recorder') setWorkspaceMode('spy');
-        if (qaFastTrack) {
+        const recorderUnlocked = canUseRecorder();
+        if (ui.workspaceSwitch) ui.workspaceSwitch.hidden = !recorderUnlocked;
+        if (!recorderUnlocked && state.workspace === 'recorder') setWorkspaceMode('spy');
+        if (recorderUnlocked) {
             if (ui.spyWorkspaceBtn) ui.spyWorkspaceBtn.classList.toggle('active', state.workspace !== 'recorder');
             if (ui.recorderWorkspaceBtn) ui.recorderWorkspaceBtn.classList.toggle('active', state.workspace === 'recorder');
         }
@@ -3336,11 +3340,11 @@
         const active = license.active !== false;
         let text = '';
         if (planKey === 'business_lifetime') {
-            text = 'Business Lifetime — active. All Lite features unlocked.';
+            text = 'Business Lifetime — active. All Lite features, Recorder and Page Scan unlocked.';
             ui.manageBillingBtn.hidden = true;
         } else if (planKey === 'business_monthly' || planKey === 'business_yearly') {
             const until = license.license_expires_at ? ` — renews/expires ${formatPlanDate(license.license_expires_at)}` : '';
-            text = `Business ${planKey === 'business_yearly' ? 'Yearly' : 'Monthly'} — active${until}.`;
+            text = `Business ${planKey === 'business_yearly' ? 'Yearly' : 'Monthly'} — active${until}. Recorder and Page Scan unlocked.`;
             ui.manageBillingBtn.hidden = false;
         } else if (planKey === 'business_trial') {
             const trial = getTrialState(account);
@@ -3348,15 +3352,15 @@
             if (trial && trial.expired) {
                 text = `Business trial ended${ends}. Pick a plan below to keep Business, or switch to a free Basic account with a personal email.`;
             } else if (trial) {
-                text = `Business trial active — Trial Day ${trial.day} of ${TRIAL_DAYS} (${trial.daysLeft} day${trial.daysLeft === 1 ? '' : 's'} left)${ends}. Pick a plan to keep full Lite after the trial.`;
+                text = `Business trial active — Trial Day ${trial.day} of ${TRIAL_DAYS} (${trial.daysLeft} day${trial.daysLeft === 1 ? '' : 's'} left)${ends}. Recorder and Page Scan are unlocked.`;
             } else {
-                text = `Business trial active${ends}. Pick a plan to keep full Lite after the trial.`;
+                text = `Business trial active${ends}. Recorder and Page Scan are unlocked.`;
             }
             ui.manageBillingBtn.hidden = true;
         } else if (account.plan === 'business') {
             text = license.license_expires_at
-                ? `Business — active until ${formatPlanDate(license.license_expires_at)}.`
-                : 'Business — Full Lite active.';
+                ? `Business — active until ${formatPlanDate(license.license_expires_at)}. Recorder and Page Scan unlocked.`
+                : 'Business — Full Lite, Recorder and Page Scan active.';
             ui.manageBillingBtn.hidden = false;
         } else {
             text = 'Basic (free) — regular DOM only. Your business email starts a 14-day free trial; or pick a plan below.';

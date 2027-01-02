@@ -1220,6 +1220,21 @@
                 };
 
                 const buildLocators = element => {
+                    if (typeof window.__qaSpyLiteAllLocators === 'function') {
+                        try {
+                            const result = window.__qaSpyLiteAllLocators(element, null);
+                            const primary = result && result.bundle && result.bundle.primary;
+                            if (primary && primary.selector) {
+                                const paths = [String(primary.selector)];
+                                const alternatives = Array.isArray(result.bundle.alternatives) ? result.bundle.alternatives : [];
+                                alternatives.forEach(item => {
+                                    const selector = String(item && item.selector || '').trim();
+                                    if (selector && !paths.includes(selector)) paths.push(selector);
+                                });
+                                return paths;
+                            }
+                        } catch (_) {}
+                    }
                     const rootNode = element?.getRootNode?.();
                     if (rootNode && rootNode.toString?.() === '[object ShadowRoot]') {
                         const semanticCss = buildSemanticCss(element);
@@ -1529,9 +1544,10 @@
                     if (!value && isFrameTag) {
                         value = formatFrameSegment(buildSelectorDescriptor(element));
                     }
-                    const locatorKind = shadowChain.length > 0
-                        ? (/^css=/.test(paths[0] || '') ? 'css' : 'xpath')
-                        : 'xpath';
+                    const firstLocator = paths[0] || '';
+                    const locatorKind = /^(\/|\(.*\)|\.\.?\/)/.test(firstLocator) || /^xpath=/i.test(firstLocator)
+                        ? 'xpath'
+                        : 'css';
                     const payload = {
                         locator: paths[0] || '',
                         paths,

@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>QA FastTrack Advanced Spy — Lite</title>
+<title>QA FastTrack</title>
 <link rel="stylesheet" href="sidepanel.css" />
 </head>
 <body>
   <header class="head">
     <div>
       <h1>QA FastTrack Advanced Spy <span class="pill">Lite</span></h1>
+      <p class="sub sub-brand">QA FastTrack product of MindMate365</p>
       <p class="sub">Advanced spy support for Salesforce, ServiceNow and any website</p>
     </div>
     <div class="head-actions">
@@ -26,12 +27,12 @@
       <div class="qa-entry">
         <div>
           <strong>Already have a QA FastTrack client account?</strong>
-          <p class="muted small">Sign in with your QA FastTrack email and password for full Lite + the Interaction Recorder. Don’t create a Spy Lite account.</p>
+          <p class="muted small">Sign in with your QA FastTrack email and password for full Lite + QA FastTrack integration. Don’t create a Spy Lite account.</p>
         </div>
         <button id="qaLoginLink" type="button" class="btn small primary">QA FastTrack sign in</button>
       </div>
       <h2>Create your account</h2>
-      <p>Enter your email and set a password. Both free (<strong>Basic</strong>) and paid (<strong>Business</strong>) accounts verify email with a 6-digit code. Business email unlocks shadow DOM &amp; frame capture.</p>
+      <p>Enter your email and set a password. Both free (<strong>Basic</strong>) and paid (<strong>Business</strong>) accounts verify email with a 6-digit code. Business email unlocks shadow DOM, frame capture, Interaction Recorder and Page Scan.</p>
       <label class="field">Email
         <input id="signupEmail" type="email" placeholder="you@company.com" autocomplete="email" />
       </label>
@@ -458,15 +459,14 @@
         </div>
         <button id="recBackToSpyBtn" type="button" class="rec-btn rec-ghost rec-small">← Spy</button>
         <span id="recAccountBadge" class="rec-badge rec-gold">QA FastTrack client</span>
-        <div class="rec-inline-field rec-name" title="Standalone test name">
-          <span>Test</span>
-          <input id="recTestName" type="text" placeholder="Standalone test name" aria-label="Test name" />
+        <div class="rec-inline-field rec-name" title="Script name">
+          <span>Script</span>
+          <input id="recTestName" type="text" placeholder="Recorded script" aria-label="Script name" />
         </div>
         <div class="rec-grow"></div>
         <button id="recSaveDraftBtn" type="button" class="rec-btn rec-ghost rec-small">Save draft</button>
         <button id="recCopyJsonBtn" type="button" class="rec-btn rec-ghost rec-small">Copy JSON</button>
-        <button id="recSaveComponentBtn" type="button" class="rec-btn rec-small">Save Component</button>
-        <button id="recSaveAndTestBtn" type="button" class="rec-btn rec-small rec-primary">Save + Create Test</button>
+        <button id="recSaveComponentBtn" type="button" class="rec-btn rec-small rec-primary">Save Component</button>
       </div>
 
       <div class="rec-banner-row">
@@ -533,9 +533,13 @@
           </div>
           <div class="rec-grow"></div>
           <div class="rec-search-box">⌕ <input id="recStepSearch" type="search" placeholder="Filter steps…" aria-label="Filter steps" /></div>
+          <button id="recMoveUpBtn" type="button" class="rec-btn rec-small" title="Move selected step up" disabled>↑ Move up</button>
+          <button id="recMoveDownBtn" type="button" class="rec-btn rec-small" title="Move selected step down" disabled>↓ Move down</button>
+          <button id="recReplayAllBtn" type="button" class="rec-btn rec-small rec-play" title="Replay all recorded steps in order (stops on first failure)">▶ Replay all</button>
           <button id="recScanPageBtn" type="button" class="rec-btn rec-small" title="Scan the page for interactable fields and auto-add steps">▤ Scan page</button>
           <button id="recAddStepBtn" type="button" class="rec-btn rec-small">＋ Add step</button>
         </div>
+        <div id="recReplayAllBanner" class="rec-batch-banner" hidden><span id="recReplayAllBannerText"></span></div>
         <div id="recStepsScroll" class="rec-steps-scroll rec-scroll">
           <div id="recStepsEmpty" class="rec-empty">
             <strong>No steps recorded yet.</strong>
@@ -553,6 +557,8 @@
             </div>
             <div class="rec-grow"></div>
             <span id="recStepStatusBadge" class="rec-badge rec-warn">Ready</span>
+            <button id="recInspMoveUpBtn" type="button" class="rec-close-drawer" title="Move selected step up" aria-label="Move selected step up" disabled>↑</button>
+            <button id="recInspMoveDownBtn" type="button" class="rec-close-drawer" title="Move selected step down" aria-label="Move selected step down" disabled>↓</button>
             <button id="recCloseDrawerBtn" type="button" class="rec-close-drawer" title="Close editor">✕</button>
           </div>
           <div class="rec-insp-body rec-scroll">
@@ -749,8 +755,10 @@
       <a href="../legal/subprocessors.html" target="_blank" rel="noopener">Subprocessors</a>
     </div>
     <p class="fine">Local-first: captures stay in this browser unless you explicitly export or save them to QA FastTrack.</p>
+    <p class="fine">© 2026 MindMate365. QA FastTrack is a product of MindMate365. All rights reserved.</p>
   </footer>
 
+  <script src="../content/qaDomContext.js"></script>
   <script src="recorderMapper.js"></script>
   <script src="recorderSave.js"></script>
   <script src="dropStepBuilder.js"></script>

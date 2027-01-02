@@ -27,8 +27,9 @@ code {
   word-break: break-all;
   white-space: pre-wrap;
 }
-.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .sub { color: var(--muted); font-size: .76rem; margin: 2px 0 0; }
+.sub-brand { color: #7dd3fc; font-weight: 700; letter-spacing: .01em; }
 .pill { font-size: .62rem; border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 1px 7px; text-transform: uppercase; letter-spacing: .06em; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; margin-bottom: 10px; }
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -277,11 +278,16 @@ code {
 .upgrade-panel .row.between { margin-bottom: 6px; }
 
 /* --- Workspace switch --- */
-.head-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
-.workspace-switch { display: inline-flex; border: 1px solid var(--line); background: #101b2e; border-radius: 999px; padding: 2px; gap: 2px; }
-.ws-btn { appearance: none; border: 0; background: transparent; color: var(--muted); font: 700 .68rem/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; padding: 5px 8px; border-radius: 999px; cursor: pointer; }
-.ws-btn:hover { color: var(--ink); }
-.ws-btn.active { color: #07101f; background: linear-gradient(180deg, #fb923c, #f59e0b); }
+.head-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.workspace-switch { display: inline-flex; align-items: center; border: 1px solid #3b82f6; background: #0b1628; border-radius: 999px; padding: 4px; gap: 4px; box-shadow: 0 2px 12px rgba(2, 132, 199, .22); }
+.ws-btn { appearance: none; border: 0; background: transparent; color: #cbd5e1; font: 800 .82rem/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: .02em; min-height: 34px; padding: 8px 16px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: background .15s ease, color .15s ease, box-shadow .15s ease; }
+.ws-btn:hover { color: #fff; background: rgba(56, 189, 248, .14); }
+.ws-btn.active { color: #07101f; background: linear-gradient(180deg, #fb923c, #f59e0b); box-shadow: 0 0 0 1px rgba(251, 146, 60, .45), 0 3px 10px rgba(245, 158, 11, .3); }
+@media (max-width: 520px) {
+  .head { flex-direction: column; align-items: stretch; }
+  .head-actions { justify-content: flex-end; flex-wrap: nowrap; }
+  .ws-btn { padding: 8px 14px; }
+}
 body.recorder-mode { padding: 0; overflow: hidden; }
 body.recorder-mode .head,
 body.recorder-mode #tools,
@@ -426,6 +432,7 @@ body.recorder-mode .foot { display: none !important; }
 #recorderStudio .rec-step-row.rec-slim.rec-loc-weak { border-left: 3px solid rgba(251, 146, 60, .75); }
 #recorderStudio .rec-step-row.rec-slim.rec-loc-bad { border-left: 3px solid rgba(251, 113, 133, .85); }
 #recorderStudio .rec-step-row.selected { border-color: rgba(34, 211, 238, .62); background: linear-gradient(180deg, rgba(18, 47, 68, .92), rgba(11, 31, 51, .92)); box-shadow: 0 0 0 1px rgba(34, 211, 238, .13), 0 8px 26px rgba(0, 0, 0, .22); }
+#recorderStudio .rec-step-row.replaying { border-color: rgba(34, 211, 238, .62); background: linear-gradient(180deg, rgba(16, 42, 61, .92), rgba(10, 27, 45, .92)); box-shadow: 0 0 0 1px rgba(34, 211, 238, .16), 0 0 18px rgba(34, 211, 238, .12); }
 #recorderStudio .rec-step-num { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: rgba(245, 158, 11, .12); color: #fbbf24; border: 1px solid rgba(245, 158, 11, .3); font-weight: 800; font-size: 12px; }
 #recorderStudio .rec-step-main { min-width: 0; }
 #recorderStudio .rec-step-desc { color: var(--rec-text); font-weight: 650; font-size: 12.5px; margin-bottom: 6px; overflow: hidden; text-overflow: ellipsis; }
@@ -448,7 +455,8 @@ body.recorder-mode .foot { display: none !important; }
 #recorderStudio .rec-thumb::before { content: ""; position: absolute; inset: 0; background: linear-gradient(#dbeafe 0 0) 7px 7px / 54px 4px no-repeat, linear-gradient(#93c5fd 0 0) 7px 15px / 36px 3px no-repeat, linear-gradient(#60a5fa 0 0) 7px 22px / 48px 3px no-repeat, linear-gradient(#22d3ee 0 0) 7px 30px / 22px 3px no-repeat; opacity: .8; }
 #recorderStudio .rec-thumb.rec-thumb-ok::after { content: "✓"; position: absolute; right: 3px; bottom: 2px; width: 14px; height: 14px; border-radius: 50%; display: grid; place-items: center; background: #059669; color: white; font-weight: 800; font-size: 9px; border: 1px solid #a7f3d0; }
 #recorderStudio .rec-replay-btn { width: 27px; height: 27px; border-radius: 7px; border: 1px solid rgba(34, 211, 238, .32); background: rgba(34, 211, 238, .08); color: #bdf8ff; display: grid; place-items: center; font-size: 12px; flex: none; }
-#recorderStudio .rec-replay-btn:hover { background: rgba(34, 211, 238, .18); }
+#recorderStudio .rec-replay-btn:hover:not(:disabled) { background: rgba(34, 211, 238, .18); }
+#recorderStudio .rec-replay-btn:disabled { opacity: .4; cursor: default; }
 
 #recorderStudio .rec-inspector { overflow: hidden; border-left: 1px solid var(--rec-line); background: rgba(9, 18, 33, .96); opacity: 0; pointer-events: none; transition: opacity .12s ease; }
 #recorderStudio .rec-main-area.editing .rec-inspector { opacity: 1; pointer-events: auto; }
@@ -457,7 +465,8 @@ body.recorder-mode .foot { display: none !important; }
 #recorderStudio .rec-insp-title-wrap { min-width: 0; }
 #recorderStudio #recInspectorSubtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 270px; margin-top: 2px; }
 #recorderStudio .rec-close-drawer { width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--rec-line); background: transparent; color: var(--rec-muted); font-size: 14px; line-height: 1; flex: none; }
-#recorderStudio .rec-close-drawer:hover { color: var(--rec-text); border-color: #3b5879; }
+#recorderStudio .rec-close-drawer:hover:not(:disabled) { color: var(--rec-text); border-color: #3b5879; }
+#recorderStudio .rec-close-drawer:disabled { opacity: .35; cursor: default; }
 #recorderStudio .rec-insp-body { flex: 1; overflow: auto; padding: 11px 13px 13px; display: flex; flex-direction: column; gap: 10px; }
 #recorderStudio .rec-insp-card { background: linear-gradient(180deg, rgba(18, 32, 54, .96), rgba(11, 22, 40, .96)); border: 1px solid var(--rec-line); border-radius: 11px; padding: 10px; }
 #recorderStudio details.rec-insp-card { padding: 0; overflow: hidden; }
@@ -523,6 +532,11 @@ body.recorder-mode .foot { display: none !important; }
 #recorderStudio .rec-evidence-row b { color: var(--rec-faint); font-weight: 650; }
 #recorderStudio .rec-evidence-row span { color: #cbd5e1; word-break: break-all; }
 #recorderStudio .rec-replay-banner { display: none; align-items: center; gap: 7px; border: 1px solid rgba(52, 211, 153, .35); background: rgba(52, 211, 153, .08); color: #b8f7db; border-radius: 8px; padding: 6px 8px; font-size: 10.5px; }
+#recorderStudio .rec-batch-banner { display: flex; align-items: center; gap: 7px; margin: 8px 14px 0; border: 1px solid rgba(34, 211, 238, .35); background: rgba(34, 211, 238, .08); color: #c7f9ff; border-radius: 8px; padding: 6px 9px; font-size: 10.5px; line-height: 1.4; }
+#recorderStudio .rec-batch-banner[hidden] { display: none; }
+#recorderStudio .rec-batch-banner.rec-ok { border-color: rgba(52, 211, 153, .35); background: rgba(52, 211, 153, .08); color: #b8f7db; }
+#recorderStudio .rec-batch-banner.rec-warn { border-color: rgba(251, 191, 36, .35); background: rgba(251, 191, 36, .08); color: #fde68a; }
+#recorderStudio .rec-batch-banner.rec-bad { border-color: rgba(251, 113, 133, .35); background: rgba(251, 113, 133, .08); color: #ffc2cb; }
 #recorderStudio .rec-replay-banner.show { display: flex; }
 #recorderStudio .rec-replay-banner.rec-bad { border-color: rgba(251, 113, 133, .35); background: rgba(251, 113, 133, .08); color: #ffc2cb; }
 #recorderStudio .rec-step-errors { border: 1px solid rgba(251, 113, 133, .35); background: rgba(251, 113, 133, .08); color: #ffc2cb; border-radius: 9px; padding: 7px 9px; font-size: 10.5px; line-height: 1.45; display: grid; gap: 3px; }

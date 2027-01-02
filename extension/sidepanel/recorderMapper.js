@@ -93,76 +93,20 @@
         return { value: '', required: false };
     }
 
-    function formatFrameSegment(item) {
-        const selector = String(item && item.selector || '').trim();
-        if (!selector) return '';
-        const isCss = String(item && item.kind || '').toLowerCase() === 'css';
-        return isCss && !/^css=/.test(selector) ? `css=${selector}` : selector;
-    }
-
-    function formatShadowHostToken(selector) {
-        const text = String(selector || '').trim();
-        if (!text) return '';
-        if (/^(css|id|name|xpath)=/.test(text)) return `shadow(host=${text})`;
-        return `shadow(host=css=${text})`;
-    }
-
-    function buildShadowTraversal(shadowChain) {
-        const chain = Array.isArray(shadowChain) ? shadowChain : [];
-        if (!chain.length) return '';
-        if (chain.length === 1) return formatShadowHostToken(chain[0] && chain[0].selector);
-        return chain.map(item => String(item && item.selector || '').trim()).filter(Boolean).join(' >> ');
-    }
-
-    function buildShadowHostedTraversal(iframeChain, shadowChain) {
-        const steps = [];
-        (iframeChain || []).forEach(item => {
-            const hosts = Array.isArray(item && item.shadowHosts) ? item.shadowHosts : [];
-            hosts.forEach(host => {
-                const token = formatShadowHostToken(host);
-                if (token) steps.push(token);
-            });
-            const selector = String(item && (item.cssSelector || item.selector) || '').trim();
-            if (!selector) return;
-            const frameSelector = /^(css|id|name|xpath|tagName|linkText|partialLinkText)=/.test(selector)
-                ? selector
-                : `css=${selector}`;
-            steps.push(`iframe(selector=${frameSelector})`);
-        });
-        (shadowChain || []).forEach(item => {
-            const token = formatShadowHostToken(item && item.selector);
-            if (token) steps.push(token);
-        });
-        return steps.join(' -> ');
+    function domContext() {
+        var g = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null);
+        var ctx = g && (g.qaDomContext || g.__qaDomContext);
+        if (ctx) return ctx;
+        if (typeof require === 'function') {
+            try { return require('../content/qaDomContext.js'); } catch (_) {}
+        }
+        return null;
     }
 
     function buildContextHelpers(raw) {
-        const source = raw || {};
-        const iframeChain = Array.isArray(source.iframeChain)
-            ? source.iframeChain
-            : (Array.isArray(source.frameChain) ? source.frameChain : []);
-        const shadowChain = Array.isArray(source.shadowChain) ? source.shadowChain : [];
-        const before = [];
-        const after = [];
-        const hasShadowHostedFrame = iframeChain.some(item =>
-            Array.isArray(item && item.shadowHosts) && item.shadowHosts.length > 0);
-        if (hasShadowHostedFrame) {
-            const traversal = buildShadowHostedTraversal(iframeChain, shadowChain);
-            if (traversal) before.push(`switchToDom=:${traversal}`);
-            if (before.length) after.push('switchToDom=:default');
-            return { before, after };
-        }
-        if (iframeChain.length) {
-            const path = iframeChain.map(formatFrameSegment).filter(Boolean).join(' >> ');
-            if (path) before.push(`switchToIframe=:${path}`);
-        }
-        if (shadowChain.length) {
-            const path = buildShadowTraversal(shadowChain);
-            if (path) before.push(`switchToDom=:${path}`);
-        }
-        if (iframeChain.length) after.push('switchToIframe=:default');
-        else if (shadowChain.length) after.push('switchToDom=:default');
-        return { before, after };
+        var ctx = domContext();
+        if (!ctx) throw new Error('QA shared DOM context module is not loaded.');
+        return ctx.buildContextHelpers(raw);
     }
 
     function buildExposureHelpers(raw, targetLocator) {
@@ -302,6 +246,7 @@
             xpath: locator,
             locatorKind: input.locatorKind || '',
             locatorScore: Number(input.locatorScore) || 0,
+            locatorStability: String(input.locatorStability || ''),
             locatorUnique: input.locatorUnique === true,
             locatorMatchCount: Number(input.locatorMatchCount) || 0,
             locatorType: input.locatorType || '',
@@ -385,6 +330,27 @@
         'maxbrowser', 'minbrowser', 'closebrowser', 'switchbrowser', 'openwindow', 'opentab', 'closetab',
     ]);
 
+    function resolveLocatorTemplate(locatorTemplate, value) {
+        const template = String(locatorTemplate == null ? '' : locatorTemplate);
+        if (!template) return { ok: false, hasVar: false, locator: '', error: 'Enter a locator.' };
+        if (!template.includes('{{var}}')) return { ok: true, hasVar: false, locator: template, error: '' };
+        const resolvedValue = value == null ? '' : String(value);
+        if (!resolvedValue) {
+            return {
+                ok: false,
+                hasVar: true,
+                locator: template,
+                error: 'Step value is required to resolve {{var}} in the locator.',
+            };
+        }
+        return {
+            ok: true,
+            hasVar: true,
+            locator: template.split('{{var}}').join(resolvedValue),
+            error: '',
+        };
+    }
+
     function buildReplayPayload(step) {
         const item = step || {};
         const keywordName = String(item.keywordName || item.keyword || '').trim();
@@ -395,12 +361,16 @@
         if (!REPLAYABLE_KEYWORDS.has(keyword)) {
             return { ok: false, error: `Replay is not available for ${keywordName || 'this action'} yet.` };
         }
+        const resolved = resolveLocatorTemplate(item.xpath, item.value);
+        if (!resolved.ok) {
+            return { ok: false, error: resolved.error };
+        }
         const iframeChain = Array.isArray(item.iframeChain) ? item.iframeChain : [];
         return {
             ok: true,
             payload: {
                 keyword: keywordName,
-                locator: String(item.xpath == null ? '' : item.xpath),
+                locator: resolved.locator,
                 value: item.value == null ? '' : String(item.value),
                 before_step: Array.isArray(item.before_step) ? item.before_step.slice() : [],
                 after_step: Array.isArray(item.after_step) ? item.after_step.slice() : [],
@@ -423,6 +393,7 @@
         mapRawActions,
         toComponentSteps,
         toDatasetSteps,
+        resolveLocatorTemplate,
         buildReplayPayload,
     };
 });

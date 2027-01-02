@@ -3,9 +3,12 @@
  * iframe + shadow context traversal and main web keywords inside the active tab.
  */
 (function () {
-    var REPLAY_ENGINE_VERSION = '1.1.0';
+    var REPLAY_ENGINE_VERSION = '1.2.0';
     if (window.__qaReplayLoaded && window.__qaReplay && window.__qaReplay.version === REPLAY_ENGINE_VERSION) return;
     window.__qaReplayLoaded = true;
+
+    var domCtx = window.qaDomContext || window.__qaDomContext;
+    if (!domCtx) throw new Error('QA shared DOM context module is not loaded.');
 
     var FRAME_CHANNEL = 'qa-replay-frame-descriptor';
     var DEFAULT_TIMEOUT = 10000;
@@ -152,116 +155,14 @@
 
     // ---------- frame chain sync ----------
 
-    function rootFor(node) {
-        try {
-            var root = node && node.getRootNode && node.getRootNode();
-            if (root && typeof root.querySelectorAll === 'function') return root;
-        } catch (_) {}
-        return document;
-    }
+    var rootFor = domCtx.rootFor;
+    var uniqueInRoot = domCtx.uniqueInRoot;
+    var cssSelectorFor = domCtx.cssSelectorFor;
+    var getShadowHosts = domCtx.getShadowHosts;
+    var frameDescriptor = domCtx.frameDescriptor;
 
-    function uniqueInRoot(selector, element) {
-        try {
-            var root = rootFor(element);
-            var matches = Array.prototype.slice.call(root.querySelectorAll(selector));
-            return matches.length === 1 && matches[0] === element;
-        } catch (_) {
-            return false;
-        }
-    }
-
-    function cssSelectorFor(element) {
-        if (!isElement(element)) return '';
-        var tag = tagOf(element);
-        if (!tag) return '';
-        var id = String(element.id || '').trim();
-        if (id) return '#' + cssEscape(id);
-        var attrs = ['data-testid', 'data-test-id', 'data-test', 'data-qa', 'name', 'aria-label', 'title'];
-        for (var i = 0; i < attrs.length; i += 1) {
-            var attr = attrs[i];
-            var value = String(element.getAttribute && element.getAttribute(attr) || '').trim();
-            if (!value) continue;
-            var candidate = tag + '[' + attr + '="' + attrEscape(value) + '"]';
-            if (uniqueInRoot(candidate, element)) return candidate;
-        }
-        var classList = Array.prototype.slice.call(element.classList || []).slice(0, 2);
-        var base = tag + classList.map(function (cls) { return '.' + cssEscape(cls); }).join('');
-        if (classList.length && uniqueInRoot(base, element)) return base;
-        var parts = [];
-        var node = element;
-        while (node && node.nodeType === 1 && parts.length < 10) {
-            var part = tagOf(node);
-            var classes = Array.prototype.slice.call(node.classList || []).slice(0, 2);
-            if (classes.length) part += '.' + classes.map(cssEscape).join('.');
-            if (node.parentElement) {
-                var sameTag = Array.prototype.filter.call(node.parentElement.children || [], function (sibling) {
-                    return sibling.tagName === node.tagName;
-                });
-                if (sameTag.length > 1) part += ':nth-of-type(' + (sameTag.indexOf(node) + 1) + ')';
-            }
-            parts.unshift(part);
-            var path = parts.join(' > ');
-            if (uniqueInRoot(path, element)) return path;
-            node = node.parentElement;
-        }
-        return parts.join(' > ');
-    }
-
-    function getShadowHosts(element) {
-        var hosts = [];
-        var current = element;
-        while (current) {
-            var root = null;
-            try { root = current.getRootNode && current.getRootNode(); } catch (_) { root = null; }
-            var host = root && root.host;
-            if (!host || host === current) break;
-            hosts.unshift(host);
-            current = host;
-        }
-        return hosts;
-    }
-
-    function frameDescriptor(frameElement) {
-        var id = String(frameElement.id || '').trim();
-        var name = String(frameElement.getAttribute ? (frameElement.getAttribute('name') || '') : '').trim();
-        var css = cssSelectorFor(frameElement) || '';
-        var kind = 'css';
-        var selector = css;
-        if (id) {
-            kind = 'xpath';
-            selector = '//*[@id=' + quoteXpath(id) + ']';
-        } else if (name) {
-            kind = 'xpath';
-            selector = '//*[@name=' + quoteXpath(name) + ']';
-        }
-        return {
-            label: id || name || css || 'iframe',
-            kind: kind,
-            selector: selector,
-            cssSelector: css,
-            id: id,
-            name: name,
-            shadowHosts: getShadowHosts(frameElement).map(function (host) { return cssSelectorFor(host); }).filter(Boolean),
-        };
-    }
-
-    function collectFrameElements(scope, out, depthLevel) {
-        var list = out || [];
-        var target = scope || document;
-        if ((depthLevel || 0) > 5) return list;
-        try {
-            Array.prototype.forEach.call(target.querySelectorAll('iframe, frame'), function (frameEl) {
-                if (list.indexOf(frameEl) < 0) list.push(frameEl);
-            });
-        } catch (_) {}
-        try {
-            Array.prototype.forEach.call(target.querySelectorAll('*'), function (el) {
-                var shadow = null;
-                try { shadow = el.shadowRoot; } catch (_) { shadow = null; }
-                if (shadow) collectFrameElements(shadow, list, (depthLevel || 0) + 1);
-            });
-        } catch (_) {}
-        return list;
+    function collectFrameElements(scope) {
+        return domCtx.collectFrameElements(scope);
     }
 
     function broadcastFrameDescriptors() {
@@ -329,167 +230,11 @@
 
     // ---------- selector + context matching ----------
 
-    function selectorMatchesDescriptor(rawToken, desc) {
-        var token = String(rawToken == null ? '' : rawToken).trim();
-        if (!token) return false;
-        var d = desc || {};
-        var candidates = [];
-        var add = function (value) {
-            var text = String(value == null ? '' : value).trim();
-            if (text && candidates.indexOf(text) < 0) candidates.push(text);
-        };
-        add(d.selector);
-        add(d.cssSelector);
-        add(d.xpath);
-        var id = String(d.id || '').trim();
-        if (id) {
-            add('//*[@id=' + quoteXpath(id) + ']');
-            add('//*[@id="' + id + '"]');
-            add("//*[@id='" + id + "']");
-            add('#' + cssEscape(id));
-            add('css=#' + cssEscape(id));
-            add('id=' + id);
-        }
-        var name = String(d.name || '').trim();
-        if (name) {
-            add('//*[@name=' + quoteXpath(name) + ']');
-            add('//*[@name="' + name + '"]');
-            add("//*[@name='" + name + "']");
-            add('name=' + name);
-        }
-        var variants = [token];
-        if (/^css=/i.test(token)) variants.push(token.slice(4).trim());
-        else variants.push('css=' + token);
-        if (/^id=/i.test(token)) variants.push('#' + token.slice(3).trim());
-        if (/^name=/i.test(token)) variants.push('//*[@name="' + token.slice(5).trim() + '"]');
-        var idXpath = token.match(/^\/\/\*\[@id=(['"])(.*?)\1\]$/);
-        if (idXpath) {
-            variants.push('#' + idXpath[2]);
-            variants.push('css=#' + idXpath[2]);
-            variants.push('id=' + idXpath[2]);
-        }
-        var nameXpath = token.match(/^\/\/\*\[@name=(['"])(.*?)\1\]$/);
-        if (nameXpath) {
-            variants.push('name=' + nameXpath[2]);
-            variants.push('css=[name="' + nameXpath[2] + '"]');
-        }
-        for (var i = 0; i < variants.length; i += 1) {
-            if (candidates.indexOf(variants[i]) >= 0) return true;
-        }
-        return false;
-    }
-
-    function shadowHostMatches(rawToken, hostSelector) {
-        var token = String(rawToken == null ? '' : rawToken).trim().replace(/^(css|id|name|xpath)=/i, '').trim();
-        var host = String(hostSelector == null ? '' : hostSelector).trim();
-        if (!token || !host) return false;
-        return token === host;
-    }
-
-    function parseSwitchToDomValue(rawValue) {
-        var raw = String(rawValue == null ? '' : rawValue).trim();
-        if (!raw) return { reset: false, frameSelection: false, frameParts: [], traversal: [] };
-        if (raw.toLowerCase() === 'default') return { reset: true, frameSelection: false, frameParts: [], traversal: [] };
-        var parts = raw.split('->').map(function (part) { return part.trim(); }).filter(Boolean);
-        var lastIframeIndex = -1;
-        for (var i = 0; i < parts.length; i += 1) {
-            if (/^iframe($|\()/i.test(parts[i]) || /^iframe-depth:/i.test(parts[i])) lastIframeIndex = i;
-        }
-        if (lastIframeIndex < 0) return { reset: false, frameSelection: false, frameParts: [], traversal: parts };
-        return {
-            reset: false,
-            frameSelection: true,
-            frameParts: parts.slice(0, lastIframeIndex + 1),
-            traversal: parts.slice(lastIframeIndex + 1),
-        };
-    }
-
-    function deriveFramePlan(beforeTokens) {
-        var stages = [];
-        var inFrameTokens = [];
-        beforeTokens.forEach(function (token) {
-            var name = normalizeName(token.name);
-            if (name === 'switchtoiframe') {
-                var value = String(token.value || '').trim();
-                if (!value || value.toLowerCase() === 'default') {
-                    stages = [];
-                    inFrameTokens.push({ name: 'switchtoiframe', value: 'default' });
-                    return;
-                }
-                splitTopLevelSegments(value, '>>').forEach(function (part) {
-                    stages.push({ selector: part, shadowHosts: [] });
-                });
-                return;
-            }
-            if (name === 'switchtodom' || name === 'switchdom' || name === 'switchdom1') {
-                var domInfo = parseSwitchToDomValue(token.value);
-                if (domInfo.reset) {
-                    stages = [];
-                    inFrameTokens.push({ name: 'switchtodom', value: 'default' });
-                    return;
-                }
-                if (domInfo.frameSelection) {
-                    var pendingHosts = [];
-                    domInfo.frameParts.forEach(function (part) {
-                        var hostMatch = part.match(/^shadow\(host=(.+)\)$/i);
-                        if (hostMatch) {
-                            pendingHosts.push(hostMatch[1].trim());
-                            return;
-                        }
-                        var iframeMatch = part.match(/^iframe\(selector=(.+)\)$/i);
-                        stages.push({
-                            selector: iframeMatch ? iframeMatch[1].trim() : '',
-                            shadowHosts: pendingHosts.slice(),
-                        });
-                        pendingHosts = [];
-                    });
-                    if (domInfo.traversal.length) {
-                        inFrameTokens.push({ name: 'switchtodom', value: domInfo.traversal.join(' -> ') });
-                    }
-                    return;
-                }
-                if (domInfo.traversal.length) {
-                    inFrameTokens.push({ name: 'switchtodom', value: domInfo.traversal.join(' -> ') });
-                }
-            }
-        });
-        return { stages: stages, inFrame: inFrameTokens };
-    }
-
-    function frameMatches(payload, plan, info) {
-        if (!info) return false;
-        var chain = Array.isArray(info.chain) ? info.chain : [];
-        if (plan.stages.length) {
-            if (chain.length !== plan.stages.length) return false;
-            for (var i = 0; i < plan.stages.length; i += 1) {
-                var stage = plan.stages[i];
-                var desc = chain[i] || {};
-                var gotHosts = Array.isArray(desc.shadowHosts) ? desc.shadowHosts : [];
-                if (stage.shadowHosts.length) {
-                    if (gotHosts.length !== stage.shadowHosts.length) return false;
-                    for (var h = 0; h < stage.shadowHosts.length; h += 1) {
-                        if (!shadowHostMatches(stage.shadowHosts[h], gotHosts[h])) return false;
-                    }
-                } else if (gotHosts.length) {
-                    return false;
-                }
-                if (stage.selector && !selectorMatchesDescriptor(stage.selector, desc)) return false;
-            }
-            return true;
-        }
-        var payloadChain = Array.isArray(payload.iframeChain) ? payload.iframeChain : [];
-        var expectedDepth = Number(payload.depth != null ? payload.depth : payloadChain.length);
-        if (!Number.isFinite(expectedDepth)) expectedDepth = payloadChain.length;
-        if (Number(info.depth) !== expectedDepth) return false;
-        if (!payloadChain.length) return chain.length === expectedDepth;
-        if (payloadChain.length !== chain.length) return false;
-        for (var k = 0; k < payloadChain.length; k += 1) {
-            var expected = payloadChain[k] || {};
-            var token = expected.selector || expected.cssSelector || '';
-            if (!selectorMatchesDescriptor(token, chain[k])) return false;
-        }
-        return true;
-    }
+    var selectorMatchesDescriptor = domCtx.selectorMatchesDescriptor;
+    var shadowHostMatches = domCtx.shadowHostMatches;
+    var parseSwitchToDomValue = domCtx.parseSwitchToDomValue;
+    var deriveFramePlan = domCtx.deriveFramePlan;
+    var frameMatches = domCtx.frameMatches;
 
     // ---------- DOM lookup ----------
 

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "QA FastTrack Advanced Spy — Lite",
-  "short_name": "QA FastTrack Advanced Spy",
-  "version": "1.0.0",
+  "short_name": "QA FastTrack",
+  "version": "1.0.2",
   "description": "QA spy & recorder: shadow DOM, stable locators, step capture, recording, and QA FastTrack integration.",
   "minimum_chrome_version": "116",
   "icons": {
@@ -46,7 +46,7 @@
       "match_origin_as_fallback": true,
       "run_at": "document_idle",
       "world": "MAIN",
-      "js": ["content/spyLiteAllLocators.js", "content/spyLiteCore.js", "content/spyLiteAgent.js"]
+      "js": ["content/qaDomContext.js", "content/spyLiteAllLocators.js", "content/spyLiteCore.js", "content/spyLiteAgent.js"]
     }
   ]
 }
